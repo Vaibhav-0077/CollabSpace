@@ -13,6 +13,7 @@ import {
   Flame,
   Sparkles, 
   LayoutGrid,
+  LayoutTemplate,
   Undo2, 
   Redo2 
 } from 'lucide-react';
@@ -44,7 +45,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     setActiveTool, 
     canUndo, 
     canRedo, 
-    setIsAIModalOpen 
+    setIsAIModalOpen,
+    setIsTemplatesModalOpen,
   } = useCanvasStore();
 
   const handleToolSelect = (tool: ToolType) => {
@@ -208,6 +210,18 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
           <span className="tool-tooltip">Tidy Up Layout</span>
         </button>
       )}
+
+      {/* Pre-built Templates Library */}
+      <button
+        type="button"
+        className="dock-tool-btn"
+        style={{ color: '#818cf8' }}
+        onClick={() => setIsTemplatesModalOpen(true)}
+        aria-label="Templates Library"
+      >
+        <LayoutTemplate size={16} />
+        <span className="tool-tooltip">Templates</span>
+      </button>
 
       {/* AI Superpower */}
       <button
