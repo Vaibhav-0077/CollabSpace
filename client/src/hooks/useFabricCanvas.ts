@@ -34,9 +34,25 @@ import {
 import { tidyUpCanvasObjects } from '../utils/tidyUp';
 import { emitLocalLaserPoint } from '../components/collaboration/LaserOverlay';
 import { initRoughPatch } from '../utils/roughRenderer';
+import { injectTemplate, type TemplateId } from '../utils/templates';
 
 // Initialize Rough.js hand-drawn sketch renderers
 initRoughPatch();
+
+const CUSTOM_SERIALIZE_PROPS = [
+  'id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth',
+  'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
+  'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor',
+  'isRough', 'isSticky', 'subTargetCheck', 'src',
+];
+
+function rehydrateConnectors(canvas: Canvas) {
+  canvas.getObjects().forEach((obj: any) => {
+    if (obj.isConnector) {
+      attachArrowHead(obj as Line);
+    }
+  });
+}
 
 // Customize Fabric defaults for an ultra-premium feel
 FabricObject.prototype.set({
@@ -150,7 +166,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const saveHistory = useCallback(() => {
     if (!canvasRef.current || isUndoRedoActionRef.current || isRemoteMutationRef.current) return;
     try {
-      const json = JSON.stringify(canvasRef.current.toJSON());
+      const json = JSON.stringify((canvasRef.current as any).toObject(CUSTOM_SERIALIZE_PROPS));
       if (historyIndexRef.current < historyRef.current.length - 1) {
         historyRef.current = historyRef.current.slice(0, historyIndexRef.current + 1);
       }
@@ -185,15 +201,21 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const targetState = historyRef.current[historyIndexRef.current];
     if (targetState) {
       await canvasRef.current.loadFromJSON(JSON.parse(targetState));
+      rehydrateConnectors(canvasRef.current);
       canvasRef.current.requestRenderAll();
       setUndoRedoState(
         historyIndexRef.current > 0,
         historyIndexRef.current < historyRef.current.length - 1
       );
       setHasObjects(canvasRef.current.getObjects().length > 0);
+      try {
+        localStorage.setItem(`collabspace_board_${boardId}`, targetState);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
     isUndoRedoActionRef.current = false;
-  }, [setUndoRedoState, setHasObjects]);
+  }, [boardId, setUndoRedoState, setHasObjects]);
 
   // Redo function
   const redo = useCallback(async () => {
@@ -203,15 +225,21 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const targetState = historyRef.current[historyIndexRef.current];
     if (targetState) {
       await canvasRef.current.loadFromJSON(JSON.parse(targetState));
+      rehydrateConnectors(canvasRef.current);
       canvasRef.current.requestRenderAll();
       setUndoRedoState(
         historyIndexRef.current > 0,
         historyIndexRef.current < historyRef.current.length - 1
       );
       setHasObjects(canvasRef.current.getObjects().length > 0);
+      try {
+        localStorage.setItem(`collabspace_board_${boardId}`, targetState);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
     isUndoRedoActionRef.current = false;
-  }, [setUndoRedoState, setHasObjects]);
+  }, [boardId, setUndoRedoState, setHasObjects]);
 
   // Connect Socket.IO on mount
   useEffect(() => {
@@ -857,7 +885,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       clearAnchorPoints(canvas);
       saveHistory();
       if (!isRemoteMutationRef.current && e.target) {
-        const serialized = (e.target as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved', 'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor']);
+        const serialized = (e.target as any).toObject(CUSTOM_SERIALIZE_PROPS);
         socketService.emitObjectModified(serialized);
 
         // Also broadcast updated coordinates for any attached connectors
@@ -868,7 +896,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           );
           connectors.forEach((conn) => {
             socketService.emitObjectModified(
-              (conn as any).toObject(['id', 'name', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
+              (conn as any).toObject(CUSTOM_SERIALIZE_PROPS)
             );
           });
         }
@@ -878,7 +906,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.on('object:added', (e) => {
       setHasObjects(canvas.getObjects().length > 0);
       if (!isRemoteMutationRef.current && e.target && (e.target as any).id) {
-        const serialized = (e.target as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor']);
+        const serialized = (e.target as any).toObject(CUSTOM_SERIALIZE_PROPS);
         socketService.emitObjectAdded(serialized);
       }
     });
@@ -976,11 +1004,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
                 }
                 canvas.add(item as FabricObject);
                 socketService.emitObjectAdded(
-                  (item as any).toObject([
-                    'id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth',
-                    'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
-                    'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor'
-                  ])
+                  (item as any).toObject(CUSTOM_SERIALIZE_PROPS)
                 );
               });
               canvas.requestRenderAll();
@@ -1617,6 +1641,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     socketService.emitObjectAdded((connector as any).toObject(['id', 'name', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor']));
     setActiveTool('select');
   }, [selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
+
+  // Pre-built Starter Templates Injection
+  const applyTemplate = useCallback((templateId: TemplateId) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    injectTemplate(canvas, templateId);
+    setHasObjects(canvas.getObjects().length > 0);
+    setActiveTool('select');
+    saveHistory();
+  }, [saveHistory, setHasObjects, setActiveTool]);
 
   // One-click Tidy Up & Auto-alignment
   const tidyUp = useCallback(() => {
@@ -2351,7 +2385,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const exportJSON = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const jsonStr = JSON.stringify(canvas.toJSON());
+    const jsonStr = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2399,5 +2433,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     exportJSON,
     copyCanvasToClipboard,
     tidyUp,
+    applyTemplate,
   };
 }
