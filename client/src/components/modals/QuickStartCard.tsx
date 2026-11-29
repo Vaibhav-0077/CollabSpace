@@ -1,9 +1,15 @@
 import React from 'react';
-import { Sparkles, MousePointer2, StickyNote, Share2 } from 'lucide-react';
+import { Sparkles, MousePointer2, StickyNote, Share2, Cloud, GitBranch, Target, LayoutTemplate } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
+import type { TemplateId } from '../../utils/templates';
 
-export const QuickStartCard: React.FC = () => {
+interface QuickStartCardProps {
+  onSelectTemplate?: (id: TemplateId) => void;
+}
+
+export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate }) => {
   const hasObjects = useCanvasStore((state) => state.hasObjects);
+  const setIsTemplatesModalOpen = useCanvasStore((state) => state.setIsTemplatesModalOpen);
 
   if (hasObjects) return null;
 
@@ -31,6 +37,49 @@ export const QuickStartCard: React.FC = () => {
           <span><strong>3. Copy link</strong> from top bar to invite anyone in real time</span>
         </div>
       </div>
+
+      {/* 1-Click Starter Templates */}
+      {onSelectTemplate && (
+        <div className="quick-start-templates">
+          <div className="quick-start-templates-header">
+            <span>Or start fast with a template:</span>
+            <button
+              type="button"
+              className="quick-start-browse-btn"
+              onClick={() => setIsTemplatesModalOpen(true)}
+            >
+              <LayoutTemplate size={12} />
+              <span>Preview All</span>
+            </button>
+          </div>
+          <div className="quick-start-template-pills">
+            <button
+              type="button"
+              className="quick-start-tpl-btn"
+              onClick={() => onSelectTemplate('cloud-architecture')}
+            >
+              <Cloud size={13} style={{ color: '#6366f1' }} />
+              <span>Cloud Architecture</span>
+            </button>
+            <button
+              type="button"
+              className="quick-start-tpl-btn"
+              onClick={() => onSelectTemplate('decision-flowchart')}
+            >
+              <GitBranch size={13} style={{ color: '#f59e0b' }} />
+              <span>Decision Flowchart</span>
+            </button>
+            <button
+              type="button"
+              className="quick-start-tpl-btn"
+              onClick={() => onSelectTemplate('sprint-retrospective')}
+            >
+              <Target size={13} style={{ color: '#10b981' }} />
+              <span>Sprint Retro</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
