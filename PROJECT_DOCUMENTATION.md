@@ -162,12 +162,14 @@ Smart Collaborator utility web/
 │       ├── utils/
 │       │   ├── connectors.ts     # Smart magnetic 4-anchor connectors & Bézier curve controls
 │       │   ├── roughRenderer.ts  # Seeded Rough.js prototype hooks & geometry caching
+│       │   ├── shapeLibrary.ts   # 21 Draw.io shapes (Actors/Users, Flowchart, Cloud, DB, UI)
 │       │   ├── snapping.ts       # 8px center/edge magnetic alignment guidelines
 │       │   ├── templates.ts      # 3 Pre-built 1-click starter template generators
 │       │   └── tidyUp.ts         # Auto-align vertical/horizontal layout cleanup engine
 │       └── components/
 │           ├── header/TopBar.tsx                 # Brand, board title, avatars, Share, Export, Sketchy & Theme toggles
-│           ├── toolbar/FloatingDock.tsx          # Centered top dock with drawing tools, Templates, AI, Undo/Redo
+│           ├── toolbar/FloatingDock.tsx          # Centered top dock with drawing tools, Shapes, Templates, AI, Undo/Redo
+│           ├── toolbar/ShapesPanel.tsx           # Collapsible Draw.io Shapes sidebar w/ search & drag-to-drop
 │           ├── toolbar/ContextualToolbar.tsx     # Floating selection inspector (colors, stroke, text, group, rough)
 │           ├── canvas/CanvasControls.tsx         # Zoom in/out, 100%, Fit to Content, Dot Grid toggle
 │           ├── canvas/CanvasMinimap.tsx          # Collapsible bottom-right overview radar + click/drag pan
@@ -190,7 +192,7 @@ Smart Collaborator utility web/
 ### Key Functional Capabilities Implemented
 
 #### A. Core Drawing, Text & Styling Tools
-- **Tools (`FloatingDock.tsx`):** Select (`V`), Hand/Pan (`H` / `Space` / Middle-click), Rectangle (`R`), Circle (`O`), Decision Diamond (`D`), Sticky Note (`S`), Freehand Pencil (`P`), Text (`T`), Magnetic Connector (`A`), Image (`I`), Laser Pointer (`L`), Tidy Up, Templates Library, AI Diagram (`⌘K`/`Ctrl+K`), Undo (`⌘Z`), Redo (`⌘Y`).
+- **Tools (`FloatingDock.tsx` & `ShapesPanel.tsx`):** Select (`V`), Hand/Pan (`H` / `Space` / Middle-click), Rectangle (`R`), Circle (`O`), Decision Diamond (`D`), Draw.io More Shapes Sidebar (21 searchable click/drag shapes including Actor, User, Team, Auth Shield, Decision, Process, Start/End Pill, Data I/O, Hexagon, Triangle, Document, Callout, Block Arrow, Star, Cloud, Database Cylinder, Server, Queue Pipe, Browser Frame, Mobile, Dashed Container), Sticky Note (`S`), Freehand Pencil (`P`), Text (`T`), Magnetic Connector (`A`), Image (`I`), Laser Pointer (`L`), Tidy Up, Templates Library, AI Diagram (`⌘K`/`Ctrl+K`), Undo (`⌘Z`), Redo (`⌘Y`).
 - **Floating Contextual Inspector (`ContextualToolbar.tsx`):** Appears above selected objects (clamped inside viewport bounds) offering 9 pastel fill colors, 8 stroke colors, stroke widths (`1px`, `2px`, `4px`), stroke dash patterns (`solid`, `dashed`, `dotted`), typography controls (*Plus Jakarta Sans*, *Caveat*, *JetBrains Mono*; sizes `14`, `18`, `24`, `32`; left/center/right align), arrow curvature/head toggles, per-object Sketchy/Architect toggle, Tidy Up, Group/Ungroup, Duplicate (`Ctrl+D`), and Delete (`Backspace`/`Delete`).
 
 #### B. Advanced Canvas & Diagramming Power

@@ -1188,5 +1188,209 @@ input, textarea {
   transform: translateX(2px);
 }
 
+/* ==========================================================================
+   Draw.io-Style Shapes Library Sidebar Panel
+   ========================================================================== */
+
+.shapes-panel {
+  position: absolute;
+  top: 70px;
+  left: 16px;
+  width: 244px;
+  max-height: calc(100vh - 154px);
+  z-index: 23;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-dock);
+  animation: fadeIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.shapes-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.shapes-panel-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  letter-spacing: -0.15px;
+}
+
+.shapes-search-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 8px 10px 4px;
+}
+
+.shapes-search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.shapes-search-input {
+  width: 100%;
+  padding: 6px 26px 6px 28px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  transition: border-color var(--transition-fast);
+}
+
+.shapes-search-input:focus {
+  border-color: var(--border-active);
+}
+
+.shapes-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+
+.shapes-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.shapes-scroll-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shapes-scroll-area::-webkit-scrollbar {
+  width: 5px;
+}
+
+.shapes-scroll-area::-webkit-scrollbar-thumb {
+  background: var(--border-medium);
+  border-radius: 9999px;
+}
+
+.shapes-category-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shapes-category-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+  width: 100%;
+  text-align: left;
+  border-radius: var(--radius-sm);
+}
+
+.shapes-category-header:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.shapes-category-count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  padding: 1px 5px;
+  border-radius: 9999px;
+}
+
+.shapes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.shape-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 4px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: grab;
+  transition: all var(--transition-fast);
+}
+
+.shape-tile:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+  background: var(--bg-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(99, 102, 241, 0.14);
+}
+
+.shape-tile:active {
+  cursor: grabbing;
+}
+
+.shape-thumb-svg {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.shape-tile-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  line-height: 1.15;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shape-tile:hover .shape-tile-label {
+  color: var(--text-primary);
+}
+
+.shapes-empty-state {
+  text-align: center;
+  padding: 20px 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.shapes-panel-footer {
+  padding: 7px 10px;
+  font-size: 10.5px;
+  text-align: center;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+}
+
+
 
 

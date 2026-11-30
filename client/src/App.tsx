@@ -3,6 +3,7 @@ import { useFabricCanvas } from './hooks/useFabricCanvas';
 import { useCanvasStore } from './store/canvasStore';
 import { TopBar } from './components/header/TopBar';
 import { FloatingDock } from './components/toolbar/FloatingDock';
+import { ShapesPanel } from './components/toolbar/ShapesPanel';
 import { ContextualToolbar } from './components/toolbar/ContextualToolbar';
 import { CanvasControls } from './components/canvas/CanvasControls';
 import { CanvasScrollbars } from './components/canvas/CanvasScrollbars';
@@ -27,6 +28,7 @@ export function App() {
     addRectangle,
     addCircle,
     addDiamond,
+    addDrawioShape,
     addStickyNote,
     addText,
     addArrow,
@@ -172,7 +174,8 @@ export function App() {
         onTidyUp={tidyUp}
       />
 
-      {/* Modals */}
+      {/* Modals & Sidebars */}
+      <ShapesPanel onInsertShape={addDrawioShape} />
       <ShareModal />
       <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
       <TemplatesModal onSelectTemplate={applyTemplate} />

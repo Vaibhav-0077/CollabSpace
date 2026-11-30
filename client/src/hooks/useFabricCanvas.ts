@@ -35,6 +35,7 @@ import { tidyUpCanvasObjects } from '../utils/tidyUp';
 import { emitLocalLaserPoint } from '../components/collaboration/LaserOverlay';
 import { initRoughPatch } from '../utils/roughRenderer';
 import { injectTemplate, type TemplateId } from '../utils/templates';
+import { createDrawioShape, type DrawioShapeId } from '../utils/shapeLibrary';
 
 // Initialize Rough.js hand-drawn sketch renderers
 initRoughPatch();
@@ -43,8 +44,46 @@ const CUSTOM_SERIALIZE_PROPS = [
   'id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth',
   'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
   'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor',
-  'isRough', 'isSticky', 'subTargetCheck', 'src',
+  'isRough', 'isSticky', 'isCompoundShape', 'isDiagramPath', 'preserveFill',
+  'strokeLineCap', 'strokeLineJoin', 'subTargetCheck', 'src',
 ];
+
+function applyStylePropertyToObject(
+  obj: any,
+  prop: 'fill' | 'stroke' | 'strokeWidth' | 'strokeDashArray',
+  value: any
+) {
+  if (obj.type === 'group') {
+    const children = (obj as Group).getObjects();
+    if (obj.isCompoundShape) {
+      children.forEach((child: any) => {
+        if (child.type === 'textbox') return;
+        if (prop === 'fill' && child.preserveFill) return;
+        if (prop !== 'fill' && child.preserveFill && child.strokeWidth === 0) return;
+        child.set(prop, value);
+        child.set('dirty', true);
+        child._roughDrawable = null;
+        child._roughCacheKey = null;
+      });
+    } else {
+      const bg = children[0] as any;
+      if (bg) {
+        bg.set(prop, value);
+        bg.set('dirty', true);
+        bg._roughDrawable = null;
+        bg._roughCacheKey = null;
+      }
+    }
+    obj.set('dirty', true);
+  } else {
+    obj.set(prop, value);
+    obj.set('dirty', true);
+    obj._roughDrawable = null;
+    obj._roughDrawables = null;
+    obj._roughCacheKey = null;
+  }
+  obj.setCoords();
+}
 
 function rehydrateConnectors(canvas: Canvas) {
   canvas.getObjects().forEach((obj: any) => {
@@ -125,6 +164,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const resetZoomRef = useRef<() => void>(() => {});
   const lastMouseScenePointRef = useRef<{ x: number; y: number } | null>(null);
   const addImageFromURLRef = useRef<(dataUrl: string, x?: number, y?: number) => Promise<void>>(async () => {});
+  const addDrawioShapeRef = useRef<(shapeId: DrawioShapeId, x?: number, y?: number) => void>(() => {});
 
   // Laser Pointer & Spotlight State
   const isLaserActiveRef = useRef<boolean>(false);
@@ -396,8 +436,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             id: nanoid(8),
             left: point.x,
             top: point.y,
-            width: 1,
-            height: 1,
+            originX: 'left',
+            originY: 'top',
+            width: 2,
+            height: 2,
             fill: fill,
             stroke: stroke,
             strokeWidth: width,
@@ -412,6 +454,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             id: nanoid(8),
             left: point.x,
             top: point.y,
+            originX: 'left',
+            originY: 'top',
             radius: 1,
             fill: fill,
             stroke: stroke,
@@ -423,15 +467,17 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         } else if (currentTool === 'diamond') {
           shape = new Polygon(
             [
-              { x: 0, y: 0 },
-              { x: 0, y: 0 },
-              { x: 0, y: 0 },
-              { x: 0, y: 0 },
+              { x: 1, y: 0 },
+              { x: 2, y: 1 },
+              { x: 1, y: 2 },
+              { x: 0, y: 1 },
             ],
             {
               id: nanoid(8),
               left: point.x,
               top: point.y,
+              originX: 'left',
+              originY: 'top',
               fill: fill,
               stroke: stroke,
               strokeWidth: width,
@@ -445,8 +491,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             id: nanoid(8),
             left: point.x,
             top: point.y,
-            width: 1,
-            height: 1,
+            originX: 'left',
+            originY: 'top',
+            width: 2,
+            height: 2,
             fill: fill === 'transparent' ? '#fef08a' : fill,
             stroke: '#eab308',
             strokeWidth: 1,
@@ -520,10 +568,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           const h = Math.max(2, Math.abs(point.y - start.y));
 
           if (tool === 'rectangle' || tool === 'sticky') {
-            currentObj.set({ left, top, width: w, height: h });
+            currentObj.set({ left, top, width: w, height: h, dirty: true });
           } else if (tool === 'circle') {
             const radius = Math.max(w, h) / 2;
-            currentObj.set({ left, top, radius });
+            currentObj.set({ left, top, radius, dirty: true });
           } else if (tool === 'diamond') {
             const pts = [
               { x: w / 2, y: 0 },
@@ -531,7 +579,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
               { x: w / 2, y: h },
               { x: 0, y: h / 2 },
             ];
-            (currentObj as any).set({ left, top, width: w, height: h, points: pts });
+            (currentObj as Polygon).set({ left, top, points: pts, dirty: true });
+            (currentObj as Polygon).setDimensions();
+            (currentObj as any)._roughDrawable = null;
+            (currentObj as any)._roughCacheKey = null;
           } else if (tool === 'arrow') {
             const near = findNearestAnchor(point.x, point.y, canvas, (currentObj as any).fromId);
             if (near) {
@@ -612,26 +663,35 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
         if (isJustClick) {
           if (tool === 'rectangle') {
-            currentObj.set({ left: start.x, top: start.y, width: 140, height: 90 });
+            currentObj.set({ left: start.x - 75, top: start.y - 45, width: 150, height: 90, dirty: true });
           } else if (tool === 'circle') {
-            currentObj.set({ left: start.x, top: start.y, radius: 45 });
+            currentObj.set({ left: start.x - 50, top: start.y - 50, radius: 50, dirty: true });
           } else if (tool === 'diamond') {
-            const size = 110;
+            const w = 136;
+            const h = 110;
             const pts = [
-              { x: size / 2, y: 0 },
-              { x: size, y: size / 2 },
-              { x: size / 2, y: size },
-              { x: 0, y: size / 2 },
+              { x: w / 2, y: 0 },
+              { x: w, y: h / 2 },
+              { x: w / 2, y: h },
+              { x: 0, y: h / 2 },
             ];
-            (currentObj as any).set({ left: start.x, top: start.y, width: size, height: size, points: pts });
+            (currentObj as Polygon).set({
+              left: start.x - w / 2,
+              top: start.y - h / 2,
+              points: pts,
+              dirty: true,
+            });
+            (currentObj as Polygon).setDimensions();
+            (currentObj as any)._roughDrawable = null;
+            (currentObj as any)._roughCacheKey = null;
           } else if (tool === 'sticky') {
-            currentObj.set({ left: start.x, top: start.y, width: 160, height: 160 });
+            currentObj.set({ left: start.x - 80, top: start.y - 80, width: 160, height: 160, dirty: true });
           } else if (tool === 'arrow') {
             (currentObj as Line).set({ x1: start.x, y1: start.y, x2: start.x + 130, y2: start.y });
           }
         }
 
-        currentObj.set({ selectable: true, evented: true });
+        currentObj.set({ selectable: true, evented: true, dirty: true });
         currentObj.setCoords();
 
         if (tool === 'sticky') {
@@ -642,6 +702,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           canvas.remove(currentObj);
 
           const bg = new Rect({
+            left: 0,
+            top: 0,
+            originX: 'left',
+            originY: 'top',
             width: finalWidth,
             height: finalHeight,
             fill: selectedFillRef.current === 'transparent' ? '#fef08a' : selectedFillRef.current,
@@ -650,12 +714,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             shadow: new Shadow({ color: 'rgba(0,0,0,0.15)', blur: 12, offsetX: 0, offsetY: 4 }),
           });
           const tb = new Textbox('Idea or task...', {
-            left: 12,
-            top: 12,
-            width: finalWidth - 24,
+            left: 14,
+            top: 14,
+            originX: 'left',
+            originY: 'top',
+            width: finalWidth - 28,
             fontSize: 15,
             fontFamily: 'Plus Jakarta Sans',
-            fill: '#1e293b', // Black text
+            fill: '#1e293b',
             editable: true,
             cursorColor: '#6366f1',
           });
@@ -663,18 +729,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             id: nanoid(8),
             left: finalLeft,
             top: finalTop,
+            originX: 'left',
+            originY: 'top',
             subTargetCheck: true,
             isSticky: true,
           } as any);
           canvas.add(stickyGroup);
           canvas.setActiveObject(stickyGroup);
           saveHistory();
-          socketService.emitObjectAdded((stickyGroup as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+          socketService.emitObjectAdded((stickyGroup as any).toObject(CUSTOM_SERIALIZE_PROPS));
         } else {
           canvas.setActiveObject(currentObj);
           saveHistory();
           socketService.emitObjectAdded(
-            (currentObj as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'isCurved', 'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
+            (currentObj as any).toObject(CUSTOM_SERIALIZE_PROPS)
           );
         }
 
@@ -708,23 +776,44 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
       }
 
-      let posX = point.x - 60;
-      let posY = point.y - 12;
+      let posX = point.x;
+      let posY = point.y;
+      let textOrigin: 'left' | 'center' = 'left';
+      let textAlignMode: 'left' | 'center' = 'left';
+      let boxWidth = 140;
+      const isDarkTheme = useCanvasStore.getState().theme === 'dark';
+      let textColor = isDarkTheme ? '#f8fafc' : '#1e293b';
 
-      if (target && (target.type === 'rect' || target.type === 'circle' || target.type === 'polygon')) {
+      if (
+        target &&
+        ['rect', 'circle', 'polygon', 'triangle', 'ellipse', 'path', 'group'].includes(target.type)
+      ) {
         const bound = target.getBoundingRect();
-        posX = bound.left + bound.width / 2 - 50;
-        posY = bound.top + bound.height / 2 - 12;
+        posX = bound.left + bound.width / 2;
+        posY = bound.top + bound.height / 2;
+        textOrigin = 'center';
+        textAlignMode = 'center';
+        boxWidth = Math.max(70, Math.round(bound.width * 0.68));
+        const targetFill =
+          target.type === 'group'
+            ? ((target as Group).getObjects()[0]?.get('fill') as string)
+            : (target.get('fill') as string);
+        if (targetFill && targetFill !== 'transparent' && targetFill !== '#1e293b') {
+          textColor = '#1e293b';
+        }
       }
 
       const textbox = new Textbox('', {
         id: nanoid(8),
         left: posX,
         top: posY,
-        width: 120,
-        fontSize: 16,
+        originX: textOrigin,
+        originY: textOrigin === 'center' ? 'center' : 'top',
+        width: boxWidth,
+        fontSize: 15,
         fontFamily: 'Plus Jakarta Sans',
-        fill: '#1e293b', // Black text by default
+        textAlign: textAlignMode,
+        fill: textColor,
         editable: true,
         cursorColor: '#6366f1',
       } as any);
@@ -734,7 +823,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       textbox.enterEditing();
       canvas.requestRenderAll();
       saveHistory();
-      socketService.emitObjectAdded((textbox as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+      socketService.emitObjectAdded((textbox as any).toObject(CUSTOM_SERIALIZE_PROPS));
     };
 
     // Selection changes & Ephemeral Locks
@@ -1318,12 +1407,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     const handleDrop = (e: DragEvent) => {
       e.preventDefault();
-      const files = e.dataTransfer?.files;
-      if (!files || files.length === 0) return;
-
       const dropPoint = canvas.getScenePoint ? canvas.getScenePoint(e) : (canvas as any).getPointer(e);
       let posX = dropPoint ? dropPoint.x : undefined;
       let posY = dropPoint ? dropPoint.y : undefined;
+
+      // 1. Check if a Draw.io Library shape was dragged from ShapesPanel
+      const shapeId = e.dataTransfer?.getData('application/collabspace-shape') as DrawioShapeId;
+      if (shapeId) {
+        addDrawioShapeRef.current(shapeId, posX, posY);
+        return;
+      }
+
+      // 2. Otherwise check dropped image files
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -1449,6 +1546,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       id: nanoid(8),
       left: x - 90,
       top: y - 55,
+      originX: 'left',
+      originY: 'top',
       width: 180,
       height: 110,
       fill: selectedFill,
@@ -1462,7 +1561,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(rect);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((rect as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+    socketService.emitObjectAdded((rect as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -1474,6 +1573,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       id: nanoid(8),
       left: x - 65,
       top: y - 65,
+      originX: 'left',
+      originY: 'top',
       radius: 65,
       fill: selectedFill,
       stroke: selectedStroke,
@@ -1484,7 +1585,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(circle);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((circle as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+    socketService.emitObjectAdded((circle as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -1492,17 +1593,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
-    const size = 130;
+    const w = 136;
+    const h = 110;
     const points = [
-      { x: size / 2, y: 0 },
-      { x: size, y: size / 2 },
-      { x: size / 2, y: size },
-      { x: 0, y: size / 2 }
+      { x: w / 2, y: 0 },
+      { x: w, y: h / 2 },
+      { x: w / 2, y: h },
+      { x: 0, y: h / 2 }
     ];
     const diamond = new Polygon(points, {
       id: nanoid(8),
-      left: x - size / 2,
-      top: y - size / 2,
+      left: x - w / 2,
+      top: y - h / 2,
+      originX: 'left',
+      originY: 'top',
       fill: selectedFill,
       stroke: selectedStroke,
       strokeWidth: strokeWidth,
@@ -1512,9 +1616,34 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(diamond);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((diamond as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+    socketService.emitObjectAdded((diamond as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
+
+  const addDrawioShape = useCallback((shapeId: DrawioShapeId, dropX?: number, dropY?: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const center = getCanvasCenter();
+    const targetX = dropX !== undefined ? dropX : center.x;
+    const targetY = dropY !== undefined ? dropY : center.y;
+
+    const shape = createDrawioShape(shapeId, {
+      x: targetX,
+      y: targetY,
+      fill: selectedFill,
+      stroke: selectedStroke,
+      strokeWidth: strokeWidth || 2,
+    });
+
+    canvas.add(shape);
+    shape.setCoords();
+    canvas.setActiveObject(shape);
+    canvas.requestRenderAll();
+    saveHistory();
+    setHasObjects(canvas.getObjects().length > 0);
+    setActiveTool('select');
+  }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setHasObjects, setActiveTool]);
+  addDrawioShapeRef.current = addDrawioShape;
 
   const addStickyNote = useCallback((initialText = 'Idea or task...') => {
     const canvas = canvasRef.current;
@@ -1669,150 +1798,58 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     saveHistory();
   }, [saveHistory]);
 
-  // Contextual actions
-  const changeSelectedFill = useCallback((color: string) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (!active) return;
+  // Contextual styling actions (uniformly handles single shapes, Draw.io compound shapes, and multi-selections)
+  const applyStyleToSelection = useCallback(
+    (prop: 'fill' | 'stroke' | 'strokeWidth' | 'strokeDashArray', value: any) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject();
+      if (!active) return;
 
-    if (active.type === 'activeselection') {
-      const objects = (active as any).getObjects();
-      objects.forEach((o: any) => {
-        if (o.type === 'group') {
-          const bg = o.getObjects()[0];
-          if (bg) bg.set('fill', color);
-        } else {
-          o.set('fill', color);
-        }
-        socketService.emitObjectModified(
-          o.toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-        );
-      });
-      canvas.requestRenderAll();
-      saveHistory();
-      updateSelectionStateRef.current();
-      return;
-    }
-
-    if (active.type === 'group') {
-      const bg = (active as Group).getObjects()[0];
-      if (bg) bg.set('fill', color);
-    } else {
-      active.set('fill', color);
-    }
-    canvas.requestRenderAll();
-    saveHistory();
-    updateSelectionStateRef.current();
-    socketService.emitObjectModified(
-      (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-    );
-  }, [saveHistory]);
-
-  const changeSelectedStroke = useCallback((color: string) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (!active) return;
-
-    if (active.type === 'activeselection') {
-      const objects = (active as any).getObjects();
-      objects.forEach((o: any) => {
-        if (o.type === 'group') {
-          const bg = o.getObjects()[0];
-          if (bg) bg.set('stroke', color);
-        } else {
-          o.set('stroke', color);
-        }
-        socketService.emitObjectModified(
-          o.toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-        );
-      });
-      canvas.requestRenderAll();
-      saveHistory();
-      updateSelectionStateRef.current();
-      return;
-    }
-
-    if (active.type === 'group') {
-      const bg = (active as Group).getObjects()[0];
-      if (bg) bg.set('stroke', color);
-    } else {
-      active.set('stroke', color);
-    }
-    canvas.requestRenderAll();
-    saveHistory();
-    updateSelectionStateRef.current();
-    socketService.emitObjectModified(
-      (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-    );
-  }, [saveHistory]);
-
-  const changeSelectedStrokeWidth = useCallback((width: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (!active) return;
-
-    if (active.type === 'activeselection') {
-      const objects = (active as any).getObjects();
-      objects.forEach((o: any) => {
-        if (o.type === 'group') {
-          const bg = o.getObjects()[0];
-          if (bg) bg.set('strokeWidth', width);
-        } else {
-          o.set('strokeWidth', width);
-        }
-        o.setCoords();
-        socketService.emitObjectModified(
-          o.toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-        );
-      });
-      active.setCoords();
-      canvas.requestRenderAll();
-      saveHistory();
-      setStrokeWidth(width);
-      updateSelectionStateRef.current();
-      return;
-    }
-
-    if (active.type === 'group') {
-      const bg = (active as Group).getObjects()[0];
-      if (bg) bg.set('strokeWidth', width);
-    } else {
-      active.set('strokeWidth', width);
-    }
-    active.setCoords();
-    canvas.requestRenderAll();
-    saveHistory();
-    setStrokeWidth(width);
-    updateSelectionStateRef.current();
-    socketService.emitObjectModified(
-      (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-    );
-  }, [saveHistory, setStrokeWidth]);
-
-  const changeSelectedStrokeStyle = useCallback((style: 'solid' | 'dashed' | 'dotted') => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (active) {
-      const dash = style === 'dashed' ? [8, 8] : style === 'dotted' ? [3, 4] : null;
-      if (active.type === 'group') {
-        const bg = (active as Group).getObjects()[0];
-        if (bg) bg.set('strokeDashArray', dash as any);
+      if (active.type === 'activeselection') {
+        const objects = (active as any).getObjects();
+        objects.forEach((o: any) => {
+          applyStylePropertyToObject(o, prop, value);
+          socketService.emitObjectModified(o.toObject(CUSTOM_SERIALIZE_PROPS));
+        });
+        active.setCoords();
       } else {
-        active.set('strokeDashArray', dash as any);
+        applyStylePropertyToObject(active, prop, value);
+        socketService.emitObjectModified((active as any).toObject(CUSTOM_SERIALIZE_PROPS));
       }
-      active.setCoords();
+
       canvas.requestRenderAll();
       saveHistory();
       updateSelectionStateRef.current();
-      socketService.emitObjectModified(
-        (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor'])
-      );
-    }
-  }, [saveHistory]);
+    },
+    [saveHistory]
+  );
+
+  const changeSelectedFill = useCallback(
+    (color: string) => applyStyleToSelection('fill', color),
+    [applyStyleToSelection]
+  );
+
+  const changeSelectedStroke = useCallback(
+    (color: string) => applyStyleToSelection('stroke', color),
+    [applyStyleToSelection]
+  );
+
+  const changeSelectedStrokeWidth = useCallback(
+    (width: number) => {
+      applyStyleToSelection('strokeWidth', width);
+      setStrokeWidth(width);
+    },
+    [applyStyleToSelection, setStrokeWidth]
+  );
+
+  const changeSelectedStrokeStyle = useCallback(
+    (style: 'solid' | 'dashed' | 'dotted') => {
+      const dash = style === 'dashed' ? [8, 8] : style === 'dotted' ? [3, 4] : null;
+      applyStyleToSelection('strokeDashArray', dash);
+    },
+    [applyStyleToSelection]
+  );
 
   const changeSelectedFontSize = useCallback((size: number) => {
     const canvas = canvasRef.current;
@@ -2401,6 +2438,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     addRectangle,
     addCircle,
     addDiamond,
+    addDrawioShape,
     addStickyNote,
     addText,
     addArrow,
