@@ -18,9 +18,11 @@ export function handleObjectSnapping(
   clearGuidelines(canvas);
 
   const activeBound = activeObj.getBoundingRect();
-  const activeLeft = activeObj.left;
-  const activeTop = activeObj.top;
+  const offsetX = activeBound.left - activeObj.left;
+  const offsetY = activeBound.top - activeObj.top;
 
+  const activeLeft = activeBound.left;
+  const activeTop = activeBound.top;
   const activeMidX = activeLeft + activeBound.width / 2;
   const activeMidY = activeTop + activeBound.height / 2;
   const activeRight = activeLeft + activeBound.width;
@@ -33,6 +35,7 @@ export function handleObjectSnapping(
     return (
       obj !== activeObj &&
       !(obj as any).isGuideline &&
+      !(obj as any).isAnchorPoint &&
       obj.visible !== false &&
       obj.type !== 'line'
     );
@@ -42,49 +45,38 @@ export function handleObjectSnapping(
 
   for (const other of otherObjects) {
     const otherBound = other.getBoundingRect();
-    const otherLeft = other.left;
-    const otherTop = other.top;
+    const otherLeft = otherBound.left;
+    const otherTop = otherBound.top;
     const otherMidX = otherLeft + otherBound.width / 2;
     const otherMidY = otherTop + otherBound.height / 2;
     const otherRight = otherLeft + otherBound.width;
     const otherBottom = otherTop + otherBound.height;
 
     // --- Vertical Alignment (X axis) ---
-    // 1. Center to Center
     if (Math.abs(activeMidX - otherMidX) < threshold) {
-      snappedLeft = otherMidX - activeBound.width / 2;
+      snappedLeft = otherMidX - activeBound.width / 2 - offsetX;
       guidelinesToDraw.push(createGuideline(otherMidX, -10000, otherMidX, 10000));
-    }
-    // 2. Left to Left
-    else if (Math.abs(activeLeft - otherLeft) < threshold) {
-      snappedLeft = otherLeft;
+    } else if (Math.abs(activeLeft - otherLeft) < threshold) {
+      snappedLeft = otherLeft - offsetX;
       guidelinesToDraw.push(createGuideline(otherLeft, -10000, otherLeft, 10000));
-    }
-    // 3. Right to Right
-    else if (Math.abs(activeRight - otherRight) < threshold) {
-      snappedLeft = otherRight - activeBound.width;
+    } else if (Math.abs(activeRight - otherRight) < threshold) {
+      snappedLeft = otherRight - activeBound.width - offsetX;
       guidelinesToDraw.push(createGuideline(otherRight, -10000, otherRight, 10000));
     }
 
     // --- Horizontal Alignment (Y axis) ---
-    // 1. Center to Center
     if (Math.abs(activeMidY - otherMidY) < threshold) {
-      snappedTop = otherMidY - activeBound.height / 2;
+      snappedTop = otherMidY - activeBound.height / 2 - offsetY;
       guidelinesToDraw.push(createGuideline(-10000, otherMidY, 10000, otherMidY));
-    }
-    // 2. Top to Top
-    else if (Math.abs(activeTop - otherTop) < threshold) {
-      snappedTop = otherTop;
+    } else if (Math.abs(activeTop - otherTop) < threshold) {
+      snappedTop = otherTop - offsetY;
       guidelinesToDraw.push(createGuideline(-10000, otherTop, 10000, otherTop));
-    }
-    // 3. Bottom to Bottom
-    else if (Math.abs(activeBottom - otherBottom) < threshold) {
-      snappedTop = otherBottom - activeBound.height;
+    } else if (Math.abs(activeBottom - otherBottom) < threshold) {
+      snappedTop = otherBottom - activeBound.height - offsetY;
       guidelinesToDraw.push(createGuideline(-10000, otherBottom, 10000, otherBottom));
     }
   }
 
-  // Draw guidelines to canvas overlay
   if (guidelinesToDraw.length > 0) {
     guidelinesToDraw.forEach((line) => canvas.add(line));
     canvas.requestRenderAll();

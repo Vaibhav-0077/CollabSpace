@@ -1,6 +1,6 @@
 import rough from 'roughjs';
 import type { Drawable, Op } from 'roughjs/bin/core';
-import { Rect, Circle, Polygon, Line } from 'fabric';
+import { Rect, Circle, Ellipse, Triangle, Polygon, Path as FabricPath, Line, util } from 'fabric';
 import { useCanvasStore } from '../store/canvasStore';
 
 const generator = rough.generator();
@@ -169,7 +169,7 @@ export function renderRoughPolygon(ctx: CanvasRenderingContext2D, poly: Polygon)
   const fill = (poly.fill as string) || 'transparent';
   const hasFill = fill !== 'transparent' && fill !== '';
 
-  const cacheKey = `${poly.width}_${poly.height}_${stroke}_${strokeWidth}_${fill}_${seed}`;
+  const cacheKey = `${poly.width}_${poly.height}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
   let drawable = (poly as any)._roughDrawable;
   if (!drawable || (poly as any)._roughCacheKey !== cacheKey) {
     drawable = generator.polygon(pts, {
@@ -189,6 +189,125 @@ export function renderRoughPolygon(ctx: CanvasRenderingContext2D, poly: Polygon)
     (poly as any)._roughCacheKey = cacheKey;
   }
   drawRoughDrawable(ctx, drawable);
+}
+
+/**
+ * Renders a hand-drawn sketchy triangle using Rough.js
+ */
+export function renderRoughTriangle(ctx: CanvasRenderingContext2D, tri: Triangle) {
+  const w = tri.width || 0;
+  const h = tri.height || 0;
+  if (w <= 0 || h <= 0) return;
+  const pts: [number, number][] = [
+    [0, -h / 2],
+    [w / 2, h / 2],
+    [-w / 2, h / 2],
+  ];
+  const seed = getSeedFromId((tri as any).id);
+  const stroke = (tri.stroke as string) || '#1e293b';
+  const strokeWidth = tri.strokeWidth ?? 2;
+  const strokeDash = Array.isArray(tri.strokeDashArray) ? tri.strokeDashArray : undefined;
+  const fill = (tri.fill as string) || 'transparent';
+  const hasFill = fill !== 'transparent' && fill !== '';
+
+  const cacheKey = `${w}_${h}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
+  let drawable = (tri as any)._roughDrawable;
+  if (!drawable || (tri as any)._roughCacheKey !== cacheKey) {
+    drawable = generator.polygon(pts, {
+      seed,
+      roughness: 1.5,
+      bowing: 1.2,
+      stroke,
+      strokeWidth,
+      strokeLineDash: strokeDash,
+      fill: hasFill ? fill : undefined,
+      fillStyle: 'hachure',
+      fillWeight: Math.max(1, strokeWidth * 0.7),
+      hachureGap: 6,
+      hachureAngle: 65,
+    });
+    (tri as any)._roughDrawable = drawable;
+    (tri as any)._roughCacheKey = cacheKey;
+  }
+  drawRoughDrawable(ctx, drawable);
+}
+
+/**
+ * Renders a hand-drawn sketchy ellipse using Rough.js
+ */
+export function renderRoughEllipse(ctx: CanvasRenderingContext2D, ellipse: Ellipse) {
+  const rx = ellipse.rx || 0;
+  const ry = ellipse.ry || 0;
+  if (rx <= 0 || ry <= 0) return;
+  const seed = getSeedFromId((ellipse as any).id);
+  const stroke = (ellipse.stroke as string) || '#1e293b';
+  const strokeWidth = ellipse.strokeWidth ?? 2;
+  const strokeDash = Array.isArray(ellipse.strokeDashArray) ? ellipse.strokeDashArray : undefined;
+  const fill = (ellipse.fill as string) || 'transparent';
+  const hasFill = fill !== 'transparent' && fill !== '';
+
+  const cacheKey = `${rx}_${ry}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
+  let drawable = (ellipse as any)._roughDrawable;
+  if (!drawable || (ellipse as any)._roughCacheKey !== cacheKey) {
+    drawable = generator.ellipse(0, 0, rx * 2, ry * 2, {
+      seed,
+      roughness: 1.4,
+      bowing: 1.2,
+      stroke,
+      strokeWidth,
+      strokeLineDash: strokeDash,
+      fill: hasFill ? fill : undefined,
+      fillStyle: 'hachure',
+      fillWeight: Math.max(1, strokeWidth * 0.7),
+      hachureGap: 6,
+      hachureAngle: 65,
+    });
+    (ellipse as any)._roughDrawable = drawable;
+    (ellipse as any)._roughCacheKey = cacheKey;
+  }
+  drawRoughDrawable(ctx, drawable);
+}
+
+/**
+ * Renders any arbitrary Fabric SVG Path (Cloud, User Actor, Database, Callout, Document) with Rough.js
+ */
+export function renderRoughPath(ctx: CanvasRenderingContext2D, pathObj: FabricPath) {
+  if (!pathObj.path || pathObj.path.length === 0) return;
+  const d = util.joinPath(pathObj.path);
+  if (!d) return;
+  const ox = pathObj.pathOffset ? pathObj.pathOffset.x : 0;
+  const oy = pathObj.pathOffset ? pathObj.pathOffset.y : 0;
+  const seed = getSeedFromId((pathObj as any).id);
+  const stroke = (pathObj.stroke as string) || '#1e293b';
+  const strokeWidth = pathObj.strokeWidth ?? 2;
+  const strokeDash = Array.isArray(pathObj.strokeDashArray) ? pathObj.strokeDashArray : undefined;
+  const fill = (pathObj.fill as string) || 'transparent';
+  const hasFill = fill !== 'transparent' && fill !== '';
+
+  const cacheKey = `${d.length}_${pathObj.width}_${pathObj.height}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
+  let drawable = (pathObj as any)._roughDrawable;
+  if (!drawable || (pathObj as any)._roughCacheKey !== cacheKey) {
+    drawable = generator.path(d, {
+      seed,
+      roughness: 1.35,
+      bowing: 1.1,
+      stroke,
+      strokeWidth,
+      strokeLineDash: strokeDash,
+      fill: hasFill ? fill : undefined,
+      fillStyle: 'hachure',
+      fillWeight: Math.max(1, strokeWidth * 0.65),
+      hachureGap: 6,
+      hachureAngle: 65,
+    });
+    (pathObj as any)._roughDrawable = drawable;
+    (pathObj as any)._roughCacheKey = cacheKey;
+  }
+
+  ctx.save();
+  ctx.translate(-ox, -oy);
+  drawRoughDrawable(ctx, drawable);
+  ctx.restore();
 }
 
 /**
@@ -333,6 +452,10 @@ export function initRoughPatch() {
 
   const origCircleRender = Circle.prototype._render;
   Circle.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    if ((this as any).preserveFill) {
+      origCircleRender.call(this, ctx);
+      return;
+    }
     const isRough = (this as any).isRough ?? useCanvasStore.getState().roughMode;
     if (isRough) {
       renderRoughCircle(ctx, this);
@@ -348,6 +471,38 @@ export function initRoughPatch() {
       renderRoughPolygon(ctx, this);
     } else {
       origPolyRender.call(this, ctx);
+    }
+  };
+
+  const origTriRender = Triangle.prototype._render;
+  Triangle.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    const isRough = (this as any).isRough ?? useCanvasStore.getState().roughMode;
+    if (isRough) {
+      renderRoughTriangle(ctx, this);
+    } else {
+      origTriRender.call(this, ctx);
+    }
+  };
+
+  const origEllipseRender = Ellipse.prototype._render;
+  Ellipse.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    const isRough = (this as any).isRough ?? useCanvasStore.getState().roughMode;
+    if (isRough) {
+      renderRoughEllipse(ctx, this);
+    } else {
+      origEllipseRender.call(this, ctx);
+    }
+  };
+
+  const origPathRender = FabricPath.prototype._render;
+  FabricPath.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    const isRough =
+      (this as any).isRough ??
+      (Boolean((this as any).isDiagramPath) && useCanvasStore.getState().roughMode);
+    if (isRough) {
+      renderRoughPath(ctx, this);
+    } else {
+      origPathRender.call(this, ctx);
     }
   };
 }
