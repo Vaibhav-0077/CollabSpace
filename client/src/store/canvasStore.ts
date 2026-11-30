@@ -38,6 +38,7 @@ interface CanvasStoreState {
   isShareModalOpen: boolean;
   isExportModalOpen: boolean;
   isAIModalOpen: boolean;
+  isTemplatesModalOpen: boolean;
   selectedObject: SelectedObjectState | null;
 
   // Real-Time Multiplayer State
@@ -66,6 +67,7 @@ interface CanvasStoreState {
   setIsShareModalOpen: (open: boolean) => void;
   setIsExportModalOpen: (open: boolean) => void;
   setIsAIModalOpen: (open: boolean) => void;
+  setIsTemplatesModalOpen: (open: boolean) => void;
   setSelectedObject: (obj: SelectedObjectState | null) => void;
 
   // Real-time Actions
@@ -109,6 +111,7 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     isShareModalOpen: false,
     isExportModalOpen: false,
     isAIModalOpen: false,
+    isTemplatesModalOpen: false,
     selectedObject: null,
 
     // Real-time state
@@ -155,6 +158,7 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     setIsShareModalOpen: (isShareModalOpen) => set({ isShareModalOpen }),
     setIsExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
     setIsAIModalOpen: (isAIModalOpen) => set({ isAIModalOpen }),
+    setIsTemplatesModalOpen: (isTemplatesModalOpen) => set({ isTemplatesModalOpen }),
     setSelectedObject: (selectedObject) => set({ selectedObject }),
 
     // Real-time actions

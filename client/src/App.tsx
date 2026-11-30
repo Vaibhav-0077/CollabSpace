@@ -13,6 +13,7 @@ import { FollowBanner } from './components/collaboration/FollowBanner';
 import { QuickStartCard } from './components/modals/QuickStartCard';
 import { ShareModal } from './components/modals/ShareModal';
 import { AIPromptModal } from './components/modals/AIPromptModal';
+import { TemplatesModal } from './components/modals/TemplatesModal';
 import { parsePromptToTopology, compileAndInjectDiagram } from './services/aiCompiler';
 
 export function App() {
@@ -57,6 +58,7 @@ export function App() {
     copyCanvasToClipboard,
     addImageFromURL,
     tidyUp,
+    applyTemplate,
   } = useFabricCanvas(containerRef);
 
   const handleGenerateAIDiagram = useCallback((prompt: string) => {
@@ -109,7 +111,7 @@ export function App() {
       <LaserOverlay canvasVpt={canvasVpt} zoom={zoom} />
 
       {/* Disappearing Beginner Guide on Blank Canvas */}
-      <QuickStartCard />
+      <QuickStartCard onSelectTemplate={applyTemplate} />
 
       {/* Floating Contextual Toolbar above Selected Object */}
       <ContextualToolbar
@@ -173,6 +175,7 @@ export function App() {
       {/* Modals */}
       <ShareModal />
       <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
+      <TemplatesModal onSelectTemplate={applyTemplate} />
     </main>
   );
 }
