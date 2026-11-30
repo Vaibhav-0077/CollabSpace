@@ -39,6 +39,7 @@ interface CanvasStoreState {
   isExportModalOpen: boolean;
   isAIModalOpen: boolean;
   isTemplatesModalOpen: boolean;
+  isShapesPanelOpen: boolean;
   selectedObject: SelectedObjectState | null;
 
   // Real-Time Multiplayer State
@@ -68,6 +69,8 @@ interface CanvasStoreState {
   setIsExportModalOpen: (open: boolean) => void;
   setIsAIModalOpen: (open: boolean) => void;
   setIsTemplatesModalOpen: (open: boolean) => void;
+  setIsShapesPanelOpen: (open: boolean) => void;
+  toggleShapesPanel: () => void;
   setSelectedObject: (obj: SelectedObjectState | null) => void;
 
   // Real-time Actions
@@ -95,7 +98,7 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
   return {
     activeTool: 'select',
     selectedFill: 'transparent',
-    selectedStroke: '#1e293b',
+    selectedStroke: savedTheme === 'dark' ? '#6366f1' : '#1e293b',
     strokeWidth: 2,
     zoom: 1.0,
     theme: savedTheme,
@@ -112,6 +115,7 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     isExportModalOpen: false,
     isAIModalOpen: false,
     isTemplatesModalOpen: false,
+    isShapesPanelOpen: false,
     selectedObject: null,
 
     // Real-time state
@@ -159,6 +163,8 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     setIsExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
     setIsAIModalOpen: (isAIModalOpen) => set({ isAIModalOpen }),
     setIsTemplatesModalOpen: (isTemplatesModalOpen) => set({ isTemplatesModalOpen }),
+    setIsShapesPanelOpen: (isShapesPanelOpen) => set({ isShapesPanelOpen }),
+    toggleShapesPanel: () => set((state) => ({ isShapesPanelOpen: !state.isShapesPanelOpen })),
     setSelectedObject: (selectedObject) => set({ selectedObject }),
 
     // Real-time actions
