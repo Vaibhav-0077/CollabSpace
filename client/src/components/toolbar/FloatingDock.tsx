@@ -14,6 +14,7 @@ import {
   Sparkles, 
   LayoutGrid,
   LayoutTemplate,
+  Shapes,
   Undo2, 
   Redo2 
 } from 'lucide-react';
@@ -47,6 +48,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     canRedo, 
     setIsAIModalOpen,
     setIsTemplatesModalOpen,
+    isShapesPanelOpen,
+    toggleShapesPanel,
   } = useCanvasStore();
 
   const handleToolSelect = (tool: ToolType) => {
@@ -123,6 +126,18 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       >
         <DiamondIcon size={16} />
         <span className="tool-tooltip">Decision Node <kbd>D</kbd></span>
+      </button>
+
+      {/* Draw.io More Shapes Library Toggle */}
+      <button
+        type="button"
+        className={`dock-tool-btn ${isShapesPanelOpen ? 'active' : ''}`}
+        onClick={toggleShapesPanel}
+        aria-label="More Shapes (Draw.io Library)"
+        style={{ color: isShapesPanelOpen ? '#ffffff' : '#f59e0b' }}
+      >
+        <Shapes size={16} />
+        <span className="tool-tooltip">More Shapes (Draw.io)</span>
       </button>
 
       <button
