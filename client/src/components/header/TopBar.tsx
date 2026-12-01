@@ -10,7 +10,12 @@ import {
   Copy,
   Check,
   Eye,
-  PencilLine
+  PencilLine,
+  Clock,
+  Lock,
+  LogIn,
+  LogOut,
+  ShieldCheck
 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 
@@ -58,7 +63,6 @@ export const TopBar: React.FC<TopBarProps> = ({
     setBoardTitle, 
     theme, 
     toggleTheme, 
-    nickname, 
     userColor,
     collaborators,
     mySocketId,
@@ -67,8 +71,20 @@ export const TopBar: React.FC<TopBarProps> = ({
     followingSocketId,
     setFollowingSocketId,
     roughMode,
-    toggleRoughMode
+    toggleRoughMode,
+    authUser,
+    logout,
+    navigateTo,
+    remainingSeconds,
+    isEditLocked,
+    setIsMeetingLimitModalOpen
   } = useCanvasStore();
+
+  const formatTimer = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
 
   const otherCollaborators = Object.values(collaborators).filter(
     (c) => c.socketId !== mySocketId
@@ -91,8 +107,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="text"
           className="board-title-input"
           value={boardTitle}
-          onChange={(e) => setBoardTitle(e.target.value)}
-          title="Click to rename board"
+          readOnly={isEditLocked}
+          onChange={(e) => {
+            if (!isEditLocked) setBoardTitle(e.target.value);
+          }}
+          title={isEditLocked ? 'Board title locked (Read-Only)' : 'Click to rename board'}
         />
 
         {/* Live Multiplayer Status Indicator */}
@@ -195,19 +214,76 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
 
-        {/* Current User Avatar Badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '4px 8px', fontSize: '12px', fontWeight: 600 }}>
-          <div
-            style={{
-              width: '18px',
-              height: '18px',
-              borderRadius: '50%',
-              backgroundColor: userColor,
-              border: '2px solid rgba(255,255,255,0.4)',
-            }}
-          />
-          <span style={{ color: 'var(--text-secondary)' }}>{nickname}</span>
-        </div>
+        {/* 1-Hour Meeting Timer / Authenticated Status Pill */}
+        {authUser ? (
+          <div className="topbar-account-group">
+            <span
+              className="meeting-timer-pill unlocked"
+              title={`Signed in as ${authUser.email} — Unlimited editing`}
+            >
+              <ShieldCheck size={13} />
+              <span>Unlimited</span>
+            </span>
+            <div
+              className="topbar-user-badge"
+              title={`${authUser.name} (${authUser.email})`}
+            >
+              <div
+                style={{
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '50%',
+                  backgroundColor: userColor,
+                  border: '2px solid rgba(255,255,255,0.4)',
+                  flexShrink: 0,
+                }}
+              />
+              <span>{authUser.name}</span>
+              <button
+                type="button"
+                className="topbar-logout-btn"
+                onClick={logout}
+                title="Sign Out"
+              >
+                <LogOut size={13} />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="topbar-account-group">
+            <button
+              type="button"
+              className={`meeting-timer-pill ${
+                isEditLocked
+                  ? 'expired'
+                  : remainingSeconds <= 300
+                  ? 'warning'
+                  : ''
+              }`}
+              onClick={() =>
+                isEditLocked ? setIsMeetingLimitModalOpen(true) : navigateTo('login')
+              }
+              title={
+                isEditLocked
+                  ? '1-hour free limit completed — Click to Log In and continue editing'
+                  : 'Free guest session timer (1 hour max) — Log In anytime for unlimited access'
+              }
+            >
+              {isEditLocked ? <Lock size={12} /> : <Clock size={12} />}
+              <span>{isEditLocked ? '00:00 Locked' : formatTimer(remainingSeconds)}</span>
+            </button>
+
+            <button
+              type="button"
+              className="topbar-login-btn"
+              onClick={() => navigateTo('login')}
+              title="Log In or Create Free Account"
+            >
+              <LogIn size={13} />
+              <span>Login</span>
+            </button>
+          </div>
+        )}
 
         <div className="dock-divider" style={{ height: '20px' }} />
 

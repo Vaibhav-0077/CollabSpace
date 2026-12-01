@@ -1,0 +1,103 @@
+import React from 'react';
+import { Lock, Clock, LogIn, UserPlus, Eye } from 'lucide-react';
+import { useCanvasStore } from '../../store/canvasStore';
+
+export const MeetingLimitBanner: React.FC = () => {
+  const isEditLocked = useCanvasStore((s) => s.isEditLocked);
+  const navigateTo = useCanvasStore((s) => s.navigateTo);
+
+  if (!isEditLocked) return null;
+
+  return (
+    <div className="meeting-lock-banner glass-panel" role="status">
+      <div className="meeting-lock-banner-text">
+        <Lock size={14} style={{ color: '#f87171', flexShrink: 0 }} />
+        <span>
+          <strong>1-Hour Free Meeting Limit Completed</strong> — Read-only viewing enabled
+        </span>
+      </div>
+
+      <button
+        type="button"
+        className="meeting-lock-login-btn"
+        onClick={() => navigateTo('login')}
+      >
+        <LogIn size={13} />
+        <span>Log In to Continue</span>
+      </button>
+    </div>
+  );
+};
+
+export const MeetingLimitModal: React.FC = () => {
+  const {
+    isMeetingLimitModalOpen,
+    setIsMeetingLimitModalOpen,
+    isEditLocked,
+    authUser,
+    navigateTo,
+  } = useCanvasStore();
+
+  if (!isMeetingLimitModalOpen || !isEditLocked || authUser) return null;
+
+  return (
+    <div className="modal-overlay" onClick={() => setIsMeetingLimitModalOpen(false)}>
+      <div
+        className="modal-content limit-modal-content"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Hero Icon */}
+        <div className="limit-modal-hero">
+          <div className="limit-modal-icon-ring">
+            <Clock size={26} style={{ color: '#f59e0b' }} />
+          </div>
+          <span className="limit-modal-badge">
+            <Lock size={11} /> Free Session Limit Reached
+          </span>
+        </div>
+
+        <h3 className="limit-modal-title">1-Hour Meeting Timer Completed</h3>
+        <p className="limit-modal-desc">
+          Your 1-hour free guest collaboration session has ended. All shapes, notes, and diagrams
+          remain safely preserved in <strong>read-only mode</strong>. Log in to resume editing
+          immediately with unlimited session time.
+        </p>
+
+        <div className="limit-modal-actions">
+          <button
+            type="button"
+            className="auth-submit-btn"
+            onClick={() => {
+              setIsMeetingLimitModalOpen(false);
+              navigateTo('login');
+            }}
+          >
+            <LogIn size={16} />
+            <span>Log In to Continue Editing</span>
+          </button>
+
+          <button
+            type="button"
+            className="limit-secondary-btn"
+            onClick={() => {
+              setIsMeetingLimitModalOpen(false);
+              navigateTo('register');
+            }}
+          >
+            <UserPlus size={15} />
+            <span>Create Free Account</span>
+          </button>
+
+          <button
+            type="button"
+            className="limit-view-only-btn"
+            onClick={() => setIsMeetingLimitModalOpen(false)}
+          >
+            <Eye size={14} />
+            <span>Continue Viewing Board (Read-Only)</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

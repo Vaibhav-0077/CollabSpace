@@ -167,7 +167,7 @@ const ShapeThumbnail: React.FC<{ id: DrawioShapeId }> = ({ id }) => {
 };
 
 export const ShapesPanel: React.FC<ShapesPanelProps> = ({ onInsertShape }) => {
-  const { isShapesPanelOpen, setIsShapesPanelOpen } = useCanvasStore();
+  const { isShapesPanelOpen, setIsShapesPanelOpen, isEditLocked } = useCanvasStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
 
@@ -182,7 +182,7 @@ export const ShapesPanel: React.FC<ShapesPanelProps> = ({ onInsertShape }) => {
     );
   }, [searchQuery]);
 
-  if (!isShapesPanelOpen) return null;
+  if (!isShapesPanelOpen || isEditLocked) return null;
 
   const toggleCategory = (cat: ShapeCategory) => {
     setCollapsedCats((prev) => ({ ...prev, [cat]: !prev[cat] }));

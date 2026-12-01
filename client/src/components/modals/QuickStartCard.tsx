@@ -10,8 +10,18 @@ interface QuickStartCardProps {
 export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate }) => {
   const hasObjects = useCanvasStore((state) => state.hasObjects);
   const setIsTemplatesModalOpen = useCanvasStore((state) => state.setIsTemplatesModalOpen);
+  const isEditLocked = useCanvasStore((state) => state.isEditLocked);
+  const setIsMeetingLimitModalOpen = useCanvasStore((state) => state.setIsMeetingLimitModalOpen);
 
   if (hasObjects) return null;
+
+  const handleTemplateClick = (id: TemplateId) => {
+    if (isEditLocked) {
+      setIsMeetingLimitModalOpen(true);
+      return;
+    }
+    onSelectTemplate?.(id);
+  };
 
   return (
     <div className="quick-start-card glass-panel">
@@ -46,7 +56,9 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
             <button
               type="button"
               className="quick-start-browse-btn"
-              onClick={() => setIsTemplatesModalOpen(true)}
+              onClick={() =>
+                isEditLocked ? setIsMeetingLimitModalOpen(true) : setIsTemplatesModalOpen(true)
+              }
             >
               <LayoutTemplate size={12} />
               <span>Preview All</span>
@@ -56,7 +68,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
             <button
               type="button"
               className="quick-start-tpl-btn"
-              onClick={() => onSelectTemplate('cloud-architecture')}
+              onClick={() => handleTemplateClick('cloud-architecture')}
             >
               <Cloud size={13} style={{ color: '#6366f1' }} />
               <span>Cloud Architecture</span>
@@ -64,7 +76,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
             <button
               type="button"
               className="quick-start-tpl-btn"
-              onClick={() => onSelectTemplate('decision-flowchart')}
+              onClick={() => handleTemplateClick('decision-flowchart')}
             >
               <GitBranch size={13} style={{ color: '#f59e0b' }} />
               <span>Decision Flowchart</span>
@@ -72,7 +84,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
             <button
               type="button"
               className="quick-start-tpl-btn"
-              onClick={() => onSelectTemplate('sprint-retrospective')}
+              onClick={() => handleTemplateClick('sprint-retrospective')}
             >
               <Target size={13} style={{ color: '#10b981' }} />
               <span>Sprint Retro</span>

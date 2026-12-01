@@ -50,13 +50,23 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     setIsTemplatesModalOpen,
     isShapesPanelOpen,
     toggleShapesPanel,
+    isEditLocked,
+    setIsMeetingLimitModalOpen,
   } = useCanvasStore();
 
   const handleToolSelect = (tool: ToolType) => {
+    if (isEditLocked && tool !== 'hand' && tool !== 'select') {
+      setIsMeetingLimitModalOpen(true);
+      return;
+    }
     setActiveTool(tool);
   };
 
   const handleImageUploadClick = () => {
+    if (isEditLocked) {
+      setIsMeetingLimitModalOpen(true);
+      return;
+    }
     fileInputRef.current?.click();
   };
 
@@ -100,7 +110,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Primitive Shapes */}
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'rectangle' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'rectangle' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('rectangle')}
         aria-label="Rectangle"
       >
@@ -110,7 +120,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'circle' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'circle' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('circle')}
         aria-label="Circle"
       >
@@ -120,7 +130,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'diamond' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'diamond' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('diamond')}
         aria-label="Diamond"
       >
@@ -131,8 +141,14 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Draw.io More Shapes Library Toggle */}
       <button
         type="button"
-        className={`dock-tool-btn ${isShapesPanelOpen ? 'active' : ''}`}
-        onClick={toggleShapesPanel}
+        className={`dock-tool-btn ${isShapesPanelOpen ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
+        onClick={() => {
+          if (isEditLocked) {
+            setIsMeetingLimitModalOpen(true);
+            return;
+          }
+          toggleShapesPanel();
+        }}
         aria-label="More Shapes (Draw.io Library)"
         style={{ color: isShapesPanelOpen ? '#ffffff' : '#f59e0b' }}
       >
@@ -142,7 +158,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'sticky' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'sticky' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('sticky')}
         aria-label="Sticky Note"
       >
@@ -152,8 +168,8 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'pencil' ? 'active' : ''}`}
-        onClick={() => setActiveTool('pencil')}
+        className={`dock-tool-btn ${activeTool === 'pencil' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
+        onClick={() => handleToolSelect('pencil')}
         aria-label="Draw Pencil"
       >
         <Pencil size={16} />
@@ -162,7 +178,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'text' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'text' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('text')}
         aria-label="Text"
       >
@@ -172,7 +188,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className={`dock-tool-btn ${activeTool === 'arrow' ? 'active' : ''}`}
+        className={`dock-tool-btn ${activeTool === 'arrow' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => handleToolSelect('arrow')}
         aria-label="Arrow"
       >
@@ -183,7 +199,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Insert Image */}
       <button
         type="button"
-        className="dock-tool-btn"
+        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={handleImageUploadClick}
         aria-label="Insert Image"
       >
@@ -216,9 +232,15 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {onTidyUp && (
         <button
           type="button"
-          className="dock-tool-btn"
+          className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
           style={{ color: '#38bdf8' }}
-          onClick={onTidyUp}
+          onClick={() => {
+            if (isEditLocked) {
+              setIsMeetingLimitModalOpen(true);
+              return;
+            }
+            onTidyUp();
+          }}
           aria-label="Tidy Up Layout"
         >
           <LayoutGrid size={16} />
@@ -229,9 +251,15 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* Pre-built Templates Library */}
       <button
         type="button"
-        className="dock-tool-btn"
+        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
         style={{ color: '#818cf8' }}
-        onClick={() => setIsTemplatesModalOpen(true)}
+        onClick={() => {
+          if (isEditLocked) {
+            setIsMeetingLimitModalOpen(true);
+            return;
+          }
+          setIsTemplatesModalOpen(true);
+        }}
         aria-label="Templates Library"
       >
         <LayoutTemplate size={16} />
@@ -241,9 +269,15 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* AI Superpower */}
       <button
         type="button"
-        className="dock-tool-btn"
+        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
         style={{ color: '#c084fc' }}
-        onClick={() => setIsAIModalOpen(true)}
+        onClick={() => {
+          if (isEditLocked) {
+            setIsMeetingLimitModalOpen(true);
+            return;
+          }
+          setIsAIModalOpen(true);
+        }}
         aria-label="AI Diagram Generator"
       >
         <Sparkles size={16} />
@@ -255,10 +289,10 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       {/* History */}
       <button
         type="button"
-        className="dock-tool-btn"
+        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={onUndo}
-        disabled={!canUndo}
-        style={{ opacity: canUndo ? 1 : 0.4 }}
+        disabled={!canUndo || isEditLocked}
+        style={{ opacity: canUndo && !isEditLocked ? 1 : 0.4 }}
         aria-label="Undo"
       >
         <Undo2 size={16} />
@@ -267,10 +301,10 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <button
         type="button"
-        className="dock-tool-btn"
+        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={onRedo}
-        disabled={!canRedo}
-        style={{ opacity: canRedo ? 1 : 0.4 }}
+        disabled={!canRedo || isEditLocked}
+        style={{ opacity: canRedo && !isEditLocked ? 1 : 0.4 }}
         aria-label="Redo"
       >
         <Redo2 size={16} />
