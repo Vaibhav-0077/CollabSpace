@@ -4,6 +4,7 @@ import {
   Rect, 
   Circle, 
   Polygon, 
+  IText,
   Textbox, 
   Group, 
   ActiveSelection,
@@ -48,6 +49,9 @@ const CUSTOM_SERIALIZE_PROPS = [
   'strokeLineCap', 'strokeLineJoin', 'subTargetCheck', 'src',
 ];
 
+const isTextObject = (obj: any): boolean =>
+  Boolean(obj && (obj.type === 'textbox' || obj.type === 'i-text'));
+
 function applyStylePropertyToObject(
   obj: any,
   prop: 'fill' | 'stroke' | 'strokeWidth' | 'strokeDashArray',
@@ -57,7 +61,7 @@ function applyStylePropertyToObject(
     const children = (obj as Group).getObjects();
     if (obj.isCompoundShape) {
       children.forEach((child: any) => {
-        if (child.type === 'textbox') return;
+        if (isTextObject(child)) return;
         if (prop === 'fill' && child.preserveFill) return;
         if (prop !== 'fill' && child.preserveFill && child.strokeWidth === 0) return;
         child.set(prop, value);
@@ -397,26 +401,28 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
-      // Excalidraw Text Tool: Click to place black editable text directly at point
+      // Excalidraw Text Tool: Click to start clean auto-sizing inline text directly at point (no box)
       if (currentTool === 'text') {
-        const textbox = new Textbox('Text', {
+        const isDarkTheme = useCanvasStore.getState().theme === 'dark';
+        const inlineText = new IText('', {
           id: nanoid(8),
           left: point.x,
           top: point.y,
-          width: 140,
+          originX: 'left',
+          originY: 'center',
           fontSize: 18,
           fontFamily: 'Plus Jakarta Sans',
-          fill: '#1e293b', // Black text by default
+          fill: isDarkTheme ? '#f8fafc' : '#1e293b',
           editable: true,
+          hasBorders: false,
+          hasControls: false,
           cursorColor: '#6366f1',
         } as any);
-        canvas.add(textbox);
-        canvas.setActiveObject(textbox);
-        textbox.enterEditing();
-        textbox.selectAll();
+        canvas.add(inlineText);
+        canvas.setActiveObject(inlineText);
+        inlineText.enterEditing();
         canvas.requestRenderAll();
-        saveHistory();
-        socketService.emitObjectAdded((textbox as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+        setSelectedObject(null);
         setActiveTool('select');
         return;
       }
@@ -757,30 +763,34 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
     };
 
-    // 4. Double Click: Add or edit black text directly in shape or on canvas
+    // 4. Double Click: Allow writing text directly at cursor or centered inside shape (no box border while typing)
     const handleDoubleClick = (opt: any) => {
       const target = opt.target;
       const point = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
       if (!point) return;
 
-      if (target && target.type === 'textbox') {
+      if (target && isTextObject(target)) {
+        target.set({ hasBorders: false, hasControls: false });
+        canvas.setActiveObject(target);
         target.enterEditing();
+        setSelectedObject(null);
+        canvas.requestRenderAll();
         return;
       }
 
       if (target && target.type === 'group') {
-        const textInGroup = (target as Group).getObjects().find((o) => o.type === 'textbox');
+        const textInGroup = (target as Group).getObjects().find((o) => isTextObject(o));
         if (textInGroup) {
           (textInGroup as Textbox).enterEditing();
+          setSelectedObject(null);
           return;
         }
       }
 
       let posX = point.x;
       let posY = point.y;
-      let textOrigin: 'left' | 'center' = 'left';
+      let textOriginX: 'left' | 'center' = 'left';
       let textAlignMode: 'left' | 'center' = 'left';
-      let boxWidth = 140;
       const isDarkTheme = useCanvasStore.getState().theme === 'dark';
       let textColor = isDarkTheme ? '#f8fafc' : '#1e293b';
 
@@ -791,9 +801,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         const bound = target.getBoundingRect();
         posX = bound.left + bound.width / 2;
         posY = bound.top + bound.height / 2;
-        textOrigin = 'center';
+        textOriginX = 'center';
         textAlignMode = 'center';
-        boxWidth = Math.max(70, Math.round(bound.width * 0.68));
         const targetFill =
           target.type === 'group'
             ? ((target as Group).getObjects()[0]?.get('fill') as string)
@@ -803,27 +812,27 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
       }
 
-      const textbox = new Textbox('', {
+      const inlineText = new IText('', {
         id: nanoid(8),
         left: posX,
         top: posY,
-        originX: textOrigin,
-        originY: textOrigin === 'center' ? 'center' : 'top',
-        width: boxWidth,
-        fontSize: 15,
+        originX: textOriginX,
+        originY: 'center',
+        fontSize: 18,
         fontFamily: 'Plus Jakarta Sans',
         textAlign: textAlignMode,
         fill: textColor,
         editable: true,
+        hasBorders: false,
+        hasControls: false,
         cursorColor: '#6366f1',
       } as any);
 
-      canvas.add(textbox);
-      canvas.setActiveObject(textbox);
-      textbox.enterEditing();
+      canvas.add(inlineText);
+      canvas.setActiveObject(inlineText);
+      inlineText.enterEditing();
+      setSelectedObject(null);
       canvas.requestRenderAll();
-      saveHistory();
-      socketService.emitObjectAdded((textbox as any).toObject(CUSTOM_SERIALIZE_PROPS));
     };
 
     // Selection changes & Ephemeral Locks
@@ -838,6 +847,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
+      // Hide contextual toolbar while actively editing inline text so no box or bar blocks typing
+      if ((activeObj as any).isEditing) {
+        setSelectedObject(null);
+        return;
+      }
+
       const objId = (activeObj as any).id;
       if (objId && objId !== currentLockedIdRef.current) {
         if (currentLockedIdRef.current) {
@@ -848,11 +863,11 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       const bound = activeObj.getBoundingRect();
-      let textObj: Textbox | undefined;
-      if (activeObj.type === 'textbox') {
-        textObj = activeObj as Textbox;
+      let textObj: Textbox | IText | undefined;
+      if (isTextObject(activeObj)) {
+        textObj = activeObj as Textbox | IText;
       } else if (activeObj.type === 'group') {
-        textObj = (activeObj as Group).getObjects().find((o) => o.type === 'textbox') as Textbox | undefined;
+        textObj = (activeObj as Group).getObjects().find((o) => isTextObject(o)) as Textbox | IText | undefined;
       }
 
       let fillVal = activeObj.get('fill') as string;
@@ -878,7 +893,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       setSelectedObject({
         id: objId,
         type: activeObj.type,
-        fill: fillVal || (activeObj.type === 'textbox' ? '#1e293b' : 'transparent'),
+        fill: fillVal || (isTextObject(activeObj) ? '#1e293b' : 'transparent'),
         stroke: strokeVal || '#1e293b',
         strokeWidth: strokeWidthVal ?? 2,
         strokeDashArray: strokeDashVal || null,
@@ -1006,6 +1021,42 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       if (!isRemoteMutationRef.current && e.target && (e.target as any).id) {
         socketService.emitObjectRemoved((e.target as any).id);
       }
+    });
+
+    // Clean inline text UX: hide box border/controls while typing & auto-remove empty text objects on exit
+    canvas.on('text:editing:entered' as any, (e: any) => {
+      const target = e?.target;
+      if (!target) return;
+      target.set({ hasBorders: false, hasControls: false });
+      setSelectedObject(null);
+      canvas.requestRenderAll();
+    });
+
+    canvas.on('text:editing:exited' as any, (e: any) => {
+      const target = e?.target;
+      if (!target) return;
+
+      const textContent = ((target.text as string) || '').trim();
+      if (!target.group && isTextObject(target) && textContent === '') {
+        canvas.remove(target);
+        if (canvas.getActiveObject() === target) {
+          canvas.discardActiveObject();
+        }
+        setSelectedObject(null);
+        canvas.requestRenderAll();
+        return;
+      }
+
+      target.set({ hasBorders: true, hasControls: true });
+      target.setCoords();
+      canvas.requestRenderAll();
+      saveHistory();
+
+      if (!isRemoteMutationRef.current) {
+        const syncTarget = target.group || target;
+        socketService.emitObjectModified((syncTarget as any).toObject(CUSTOM_SERIALIZE_PROPS));
+      }
+      updateSelectionStateRef.current();
     });
 
     // Register Remote Event Handlers from Socket Service
@@ -1693,29 +1744,32 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setActiveTool('select');
   }, [selectedFill, getCanvasCenter, saveHistory, setActiveTool]);
 
-  const addText = useCallback((initialText = 'Type something...') => {
+  const addText = useCallback((initialText = '') => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
-    const textbox = new Textbox(initialText, {
+    const isDarkTheme = useCanvasStore.getState().theme === 'dark';
+    const inlineText = new IText(initialText, {
       id: nanoid(8),
-      left: x - 100,
-      top: y - 20,
-      width: 200,
+      left: x,
+      top: y,
+      originX: 'center',
+      originY: 'center',
       fontSize: 18,
       fontFamily: 'Plus Jakarta Sans',
-      fill: '#1e293b', // Black text by default!
+      fill: isDarkTheme ? '#f8fafc' : '#1e293b',
       editable: true,
+      hasBorders: false,
+      hasControls: false,
       cursorColor: '#6366f1',
     } as any);
-    canvas.add(textbox);
-    canvas.setActiveObject(textbox);
-    textbox.enterEditing();
+    canvas.add(inlineText);
+    canvas.setActiveObject(inlineText);
+    inlineText.enterEditing();
     canvas.requestRenderAll();
-    saveHistory();
-    socketService.emitObjectAdded((textbox as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
+    setSelectedObject(null);
     setActiveTool('select');
-  }, [getCanvasCenter, saveHistory, setActiveTool]);
+  }, [getCanvasCenter, setActiveTool, setSelectedObject]);
 
   const addArrow = useCallback(() => {
     const canvas = canvasRef.current;
@@ -1851,68 +1905,43 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     [applyStyleToSelection]
   );
 
-  const changeSelectedFontSize = useCallback((size: number) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (active) {
-      if (active.type === 'textbox') {
-        (active as Textbox).set('fontSize', size);
-      } else if (active.type === 'group') {
-        const textInGroup = (active as Group).getObjects().find((o) => o.type === 'textbox');
-        if (textInGroup) (textInGroup as Textbox).set('fontSize', size);
-      }
-      active.setCoords();
-      canvas.requestRenderAll();
-      saveHistory();
-      updateSelectionStateRef.current();
-      socketService.emitObjectModified(
-        (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'fontSize', 'fontFamily', 'textAlign'])
-      );
-    }
-  }, [saveHistory]);
+  const applyTextStyleToSelection = useCallback(
+    (prop: 'fontSize' | 'fontFamily' | 'textAlign', value: number | string) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject();
+      if (!active) return;
 
-  const changeSelectedFontFamily = useCallback((family: string) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (active) {
-      if (active.type === 'textbox') {
-        (active as Textbox).set('fontFamily', family);
+      if (isTextObject(active)) {
+        (active as any).set(prop, value);
       } else if (active.type === 'group') {
-        const textInGroup = (active as Group).getObjects().find((o) => o.type === 'textbox');
-        if (textInGroup) (textInGroup as Textbox).set('fontFamily', family);
+        const textInGroup = (active as Group).getObjects().find((o) => isTextObject(o));
+        if (textInGroup) (textInGroup as any).set(prop, value);
       }
+      active.set('dirty', true);
       active.setCoords();
       canvas.requestRenderAll();
       saveHistory();
       updateSelectionStateRef.current();
-      socketService.emitObjectModified(
-        (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'fontSize', 'fontFamily', 'textAlign'])
-      );
-    }
-  }, [saveHistory]);
+      socketService.emitObjectModified((active as any).toObject(CUSTOM_SERIALIZE_PROPS));
+    },
+    [saveHistory]
+  );
 
-  const changeSelectedTextAlign = useCallback((align: 'left' | 'center' | 'right') => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const active = canvas.getActiveObject();
-    if (active) {
-      if (active.type === 'textbox') {
-        (active as Textbox).set('textAlign', align);
-      } else if (active.type === 'group') {
-        const textInGroup = (active as Group).getObjects().find((o) => o.type === 'textbox');
-        if (textInGroup) (textInGroup as Textbox).set('textAlign', align);
-      }
-      active.setCoords();
-      canvas.requestRenderAll();
-      saveHistory();
-      updateSelectionStateRef.current();
-      socketService.emitObjectModified(
-        (active as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'fontSize', 'fontFamily', 'textAlign'])
-      );
-    }
-  }, [saveHistory]);
+  const changeSelectedFontSize = useCallback(
+    (size: number) => applyTextStyleToSelection('fontSize', size),
+    [applyTextStyleToSelection]
+  );
+
+  const changeSelectedFontFamily = useCallback(
+    (family: string) => applyTextStyleToSelection('fontFamily', family),
+    [applyTextStyleToSelection]
+  );
+
+  const changeSelectedTextAlign = useCallback(
+    (align: 'left' | 'center' | 'right') => applyTextStyleToSelection('textAlign', align),
+    [applyTextStyleToSelection]
+  );
 
   const changeSelectedArrowCurvature = useCallback((isCurved: boolean, curvature = 50) => {
     const canvas = canvasRef.current;

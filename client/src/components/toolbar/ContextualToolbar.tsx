@@ -42,7 +42,7 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
 
   if (!selectedObject) return null;
 
-  const isTextbox = selectedObject.type === 'textbox';
+  const isTextbox = selectedObject.type === 'textbox' || selectedObject.type === 'i-text';
   const isGroup = selectedObject.type === 'group';
   const isConnector = !!selectedObject.isConnector;
   const hasShape = (!isTextbox || isGroup) && !isConnector;
