@@ -29,7 +29,14 @@ export interface RoomState {
 }
 
 export interface ClientToServerEvents {
-  join_room: (data: { roomId: string; nickname: string; color: string }) => void;
+  join_room: (data: {
+    roomId: string;
+    nickname: string;
+    color: string;
+    authToken?: string;
+    guestStartedAt?: number;
+  }) => void;
+  authenticate: (data: { authToken: string; nickname?: string }) => void;
   cursor_move: (data: { x: number; y: number }) => void;
   laser_pointer: (data: { x: number; y: number; color: string }) => void;
   viewport_move: (data: { sceneCenterX: number; sceneCenterY: number; zoom: number }) => void;
@@ -59,4 +66,5 @@ export interface ServerToClientEvents {
   object_added: (data: { object: CanvasObjectData; seqId: number }) => void;
   object_removed: (data: { id: string; seqId: number }) => void;
   canvas_cleared: () => void;
+  session_expired: (data: { message: string }) => void;
 }

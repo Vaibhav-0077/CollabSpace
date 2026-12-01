@@ -31,6 +31,8 @@ Thumbs.db
 *.sln
 *.sw?
 
-# Personal notes
+# Personal notes & local runtime data
 updated.md
 updates.md
+.data/
+**/.data/

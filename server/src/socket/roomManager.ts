@@ -1,9 +1,20 @@
 import { RoomState, UserPresence, EphemeralLock, CanvasObjectData } from '../types.js';
+import { verifyAuthToken } from '../auth/authService.js';
+
+export const FREE_MEETING_LIMIT_MS = 60 * 60 * 1000; // 1 hour (3,600,000 ms)
+
+interface SocketSession {
+  isAuthenticated: boolean;
+  userId?: string;
+  guestStartedAt: number;
+}
 
 class RoomManager {
   private rooms: Map<string, RoomState> = new Map();
   // Map of socketId -> roomId
   private socketToRoom: Map<string, string> = new Map();
+  // Map of socketId -> auth & timer session
+  private socketSessions: Map<string, SocketSession> = new Map();
 
   public getOrCreateRoom(roomId: string): RoomState {
     let room = this.rooms.get(roomId);
@@ -24,12 +35,26 @@ class RoomManager {
     roomId: string,
     socketId: string,
     nickname: string,
-    color: string
+    color: string,
+    authToken?: string,
+    guestStartedAt?: number
   ): { room: RoomState; user: UserPresence } {
     const room = this.getOrCreateRoom(roomId);
+    const verified = verifyAuthToken(authToken);
+    const validStart =
+      typeof guestStartedAt === 'number' && guestStartedAt > 0 && guestStartedAt <= Date.now()
+        ? guestStartedAt
+        : Date.now();
+
+    this.socketSessions.set(socketId, {
+      isAuthenticated: Boolean(verified),
+      userId: verified?.userId,
+      guestStartedAt: validStart,
+    });
+
     const user: UserPresence = {
       socketId,
-      nickname,
+      nickname: verified?.name || nickname,
       color,
       x: 0,
       y: 0,
@@ -42,7 +67,39 @@ class RoomManager {
     return { room, user };
   }
 
+  public authenticateSocket(socketId: string, authToken: string, nickname?: string): boolean {
+    const verified = verifyAuthToken(authToken);
+    if (!verified) return false;
+    const session = this.socketSessions.get(socketId);
+    if (session) {
+      session.isAuthenticated = true;
+      session.userId = verified.userId;
+    } else {
+      this.socketSessions.set(socketId, {
+        isAuthenticated: true,
+        userId: verified.userId,
+        guestStartedAt: Date.now(),
+      });
+    }
+    const roomId = this.socketToRoom.get(socketId);
+    if (roomId) {
+      const room = this.rooms.get(roomId);
+      if (room?.users[socketId]) {
+        room.users[socketId].nickname = nickname || verified.name;
+      }
+    }
+    return true;
+  }
+
+  public canSocketEdit(socketId: string): boolean {
+    const session = this.socketSessions.get(socketId);
+    if (!session) return true;
+    if (session.isAuthenticated) return true;
+    return Date.now() - session.guestStartedAt < FREE_MEETING_LIMIT_MS;
+  }
+
   public removeUser(socketId: string): { roomId: string; releasedLocks: string[] } | null {
+    this.socketSessions.delete(socketId);
     const roomId = this.socketToRoom.get(socketId);
     if (!roomId) return null;
 

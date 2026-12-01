@@ -4,7 +4,9 @@ import { Server, Socket } from 'socket.io';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import { z } from 'zod';
 import { roomManager } from './socket/roomManager.js';
+import { authService } from './auth/authService.js';
 import { ClientToServerEvents, ServerToClientEvents } from './types.js';
 
 const app = express();
@@ -34,11 +36,68 @@ const corsOriginHandler = (origin: string | undefined, callback: (err: Error | n
 // Enable CORS for frontend clients
 app.use(cors({
   origin: corsOriginHandler,
-  methods: ['GET', 'POST'],
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 }));
 
 app.use(express.json());
+
+// Auth validation schemas
+const registerSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
+  email: z.string().trim().email('Please enter a valid email address'),
+  password: z.string().min(6, 'Password must be at least 6 characters').max(128),
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Please enter a valid email address'),
+  password: z.string().min(1, 'Password is required'),
+});
+
+// Authentication REST Endpoints
+app.post('/api/auth/register', (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
+    return;
+  }
+  try {
+    const { token, user } = authService.register(
+      parsed.data.name,
+      parsed.data.email,
+      parsed.data.password
+    );
+    res.status(201).json({ token, user });
+  } catch (err: any) {
+    res.status(409).json({ error: err?.message || 'Registration failed' });
+  }
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login data' });
+    return;
+  }
+  try {
+    const { token, user } = authService.login(parsed.data.email, parsed.data.password);
+    res.json({ token, user });
+  } catch (err: any) {
+    res.status(401).json({ error: err?.message || 'Invalid credentials' });
+  }
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  const user = authService.getUserFromToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  res.json({ user });
+});
 
 // Health check endpoint (Render uses this to verify deployment)
 app.get('/health', (_req, res) => {
@@ -68,10 +127,27 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
 });
 
 io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>) => {
+  const guardEditPermission = (): boolean => {
+    if (!roomManager.canSocketEdit(socket.id)) {
+      socket.emit('session_expired', {
+        message: '1-hour free meeting limit reached. Please log in to continue editing.',
+      });
+      return false;
+    }
+    return true;
+  };
+
   // Join Room
-  socket.on('join_room', ({ roomId, nickname, color }) => {
+  socket.on('join_room', ({ roomId, nickname, color, authToken, guestStartedAt }) => {
     socket.join(roomId);
-    const { room, user } = roomManager.joinUser(roomId, socket.id, nickname, color);
+    const { room, user } = roomManager.joinUser(
+      roomId,
+      socket.id,
+      nickname,
+      color,
+      authToken,
+      guestStartedAt
+    );
 
     // Send complete current room state to joining client
     socket.emit('room_init', {
@@ -81,6 +157,11 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
     // Notify other members of room about new user
     socket.to(roomId).emit('user_joined', user);
+  });
+
+  // Authenticate existing live socket (unlocks after login)
+  socket.on('authenticate', ({ authToken, nickname }) => {
+    roomManager.authenticateSocket(socket.id, authToken, nickname);
   });
 
   // Cursor Move (High-frequency, broadcasted in world coordinates)
@@ -123,6 +204,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Ephemeral Object Lock (Prevents dual-user drag conflicts)
   socket.on('object_lock', ({ objectId }) => {
+    if (!guardEditPermission()) return;
     const result = roomManager.acquireLock(socket.id, objectId);
     if (result.success && result.lock && result.roomId) {
       io.to(result.roomId).emit('object_locked', result.lock);
@@ -139,6 +221,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Object Transforming (Streamed during active drag)
   socket.on('object_transforming', (data) => {
+    if (!guardEditPermission()) return;
     const roomId = roomManager.getRoomIdForSocket(socket.id);
     if (roomId) {
       socket.to(roomId).emit('object_transforming', data);
@@ -147,6 +230,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Object Modified (Committed on mouseup)
   socket.on('object_modified', ({ object }) => {
+    if (!guardEditPermission()) return;
     const result = roomManager.saveObject(socket.id, object);
     if (result) {
       socket.to(result.roomId).emit('object_modified', {
@@ -158,6 +242,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Object Added
   socket.on('object_added', ({ object }) => {
+    if (!guardEditPermission()) return;
     const result = roomManager.saveObject(socket.id, object);
     if (result) {
       socket.to(result.roomId).emit('object_added', {
@@ -169,6 +254,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Object Removed
   socket.on('object_removed', ({ id }) => {
+    if (!guardEditPermission()) return;
     const result = roomManager.deleteObject(socket.id, id);
     if (result) {
       socket.to(result.roomId).emit('object_removed', {
@@ -180,6 +266,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
 
   // Clear Canvas
   socket.on('canvas_clear', () => {
+    if (!guardEditPermission()) return;
     const result = roomManager.clearCanvas(socket.id);
     if (result) {
       socket.to(result.roomId).emit('canvas_cleared');
