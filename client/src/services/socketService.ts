@@ -17,7 +17,13 @@ class SocketService {
   public onLaserPointer?: (data: { socketId: string; x: number; y: number; color: string }) => void;
   public onUserViewport?: (data: { socketId: string; sceneCenterX: number; sceneCenterY: number; zoom: number }) => void;
 
-  public connect(roomId: string, nickname: string, color: string) {
+  public connect(
+    roomId: string,
+    nickname: string,
+    color: string,
+    authToken?: string | null,
+    guestStartedAt?: number
+  ) {
     if (this.socket) {
       this.socket.disconnect();
     }
@@ -35,10 +41,13 @@ class SocketService {
       store.setIsConnected(true);
       store.setMySocketId(this.socket?.id || null);
 
+      const latestState = useCanvasStore.getState();
       this.socket?.emit('join_room', {
         roomId,
         nickname,
         color,
+        authToken: authToken ?? latestState.authToken ?? undefined,
+        guestStartedAt: guestStartedAt ?? latestState.guestSessionStartedAt,
       });
     });
 
@@ -134,6 +143,18 @@ class SocketService {
         this.onUserViewport(data);
       }
     });
+
+    // Server enforced 1-hour free meeting timer expiration
+    this.socket.on('session_expired', () => {
+      const state = useCanvasStore.getState();
+      if (!state.authUser) {
+        state.forceExpireMeetingTimer();
+      }
+    });
+  }
+
+  public authenticate(authToken: string, nickname?: string) {
+    this.socket?.emit('authenticate', { authToken, nickname });
   }
 
   public emitCursorMove(x: number, y: number) {

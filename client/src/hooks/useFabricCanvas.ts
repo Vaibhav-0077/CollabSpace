@@ -131,7 +131,25 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     boardTitle,
     nickname,
     userColor,
+    isEditLocked,
+    setIsMeetingLimitModalOpen,
   } = useCanvasStore();
+
+  const isEditLockedRef = useRef(isEditLocked);
+  isEditLockedRef.current = isEditLocked;
+
+  const blockIfLocked = useCallback(
+    (openModal = true): boolean => {
+      if (!isEditLockedRef.current) return false;
+      if (openModal) {
+        setIsMeetingLimitModalOpen(true);
+      }
+      return true;
+    },
+    [setIsMeetingLimitModalOpen]
+  );
+  const blockIfLockedRef = useRef(blockIfLocked);
+  blockIfLockedRef.current = blockIfLocked;
 
   // History stack for Undo/Redo
   const historyRef = useRef<string[]>([]);
@@ -239,6 +257,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Undo function
   const undo = useCallback(async () => {
+    if (blockIfLocked()) return;
     if (!canvasRef.current || historyIndexRef.current <= 0) return;
     isUndoRedoActionRef.current = true;
     historyIndexRef.current -= 1;
@@ -263,6 +282,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Redo function
   const redo = useCallback(async () => {
+    if (blockIfLocked()) return;
     if (!canvasRef.current || historyIndexRef.current >= historyRef.current.length - 1) return;
     isUndoRedoActionRef.current = true;
     historyIndexRef.current += 1;
@@ -376,7 +396,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     // 1. Mouse Down: Pan or start interactive shape swipe/drag
     const handleMouseDown = (opt: any) => {
       const e = opt.e;
-      if (isSpacePressedRef.current || e.button === 1 || activeToolRef.current === 'hand') {
+      if (
+        isSpacePressedRef.current ||
+        e.button === 1 ||
+        activeToolRef.current === 'hand' ||
+        (isEditLockedRef.current && e.button === 0)
+      ) {
         breakFollowModeRef.current();
         isPanningRef.current = true;
         canvas.selection = false;
@@ -387,6 +412,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       if (e.button !== 0) return; // Left mouse button only
+      if (isEditLockedRef.current) return;
 
       const currentTool = activeToolRef.current;
       const point = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
@@ -765,6 +791,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     // 4. Double Click: Allow writing text directly at cursor or centered inside shape (no box border while typing)
     const handleDoubleClick = (opt: any) => {
+      if (blockIfLockedRef.current(true)) return;
       const target = opt.target;
       const point = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
       if (!point) return;
@@ -1083,6 +1110,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       isRemoteMutationRef.current = true;
       if (existing) {
         existing.set(objData);
+        if (isEditLockedRef.current) {
+          existing.set({ selectable: false, evented: false });
+        }
         existing.setCoords();
         if ((objData as any).isConnector) {
           attachArrowHead(existing as Line);
@@ -1093,6 +1123,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         if (enlivened) {
           if ((objData as any).isConnector) {
             attachArrowHead(enlivened as Line);
+          }
+          if (isEditLockedRef.current) {
+            (enlivened as FabricObject).set({ selectable: false, evented: false });
           }
           canvas.add(enlivened as FabricObject);
         }
@@ -1110,6 +1143,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       if (enlivened) {
         if ((objData as any).isConnector) {
           attachArrowHead(enlivened as Line);
+        }
+        if (isEditLockedRef.current) {
+          (enlivened as FabricObject).set({ selectable: false, evented: false });
         }
         canvas.add(enlivened as FabricObject);
         canvas.requestRenderAll();
@@ -1162,6 +1198,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       enlivened.forEach((item) => {
         if ((item as any).isConnector) {
           attachArrowHead(item as Line);
+        }
+        if (isEditLockedRef.current) {
+          (item as FabricObject).set({ selectable: false, evented: false });
         }
         canvas.add(item as FabricObject);
       });
@@ -1221,7 +1260,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         const isInput = (e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA' || (canvas.getActiveObject() as any)?.isEditing;
         if (!isInput) {
           e.preventDefault();
-          selectAll();
+          if (!blockIfLockedRef.current(true)) selectAll();
           return;
         }
       }
@@ -1377,7 +1416,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       if (!isInputFocused && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 'v') setActiveTool('select');
+        if (['r', 'o', 'd', 's', 'p', 't', 'a'].includes(k) && isEditLockedRef.current) {
+          e.preventDefault();
+          blockIfLockedRef.current(true);
+          return;
+        }
+        if (k === 'v') setActiveTool(isEditLockedRef.current ? 'hand' : 'select');
         else if (k === 'h') setActiveTool('hand');
         else if (k === 'r') setActiveTool('rectangle');
         else if (k === 'o') setActiveTool('circle');
@@ -1410,6 +1454,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     // Clipboard Paste Listener (Ctrl+V Image Paste)
     const handlePaste = (e: ClipboardEvent) => {
+      if (isEditLockedRef.current) return;
       const activeEl = document.activeElement;
       if (
         activeEl &&
@@ -1458,6 +1503,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     const handleDrop = (e: DragEvent) => {
       e.preventDefault();
+      if (blockIfLockedRef.current(true)) return;
       const dropPoint = canvas.getScenePoint ? canvas.getScenePoint(e) : (canvas as any).getPointer(e);
       let posX = dropPoint ? dropPoint.x : undefined;
       let posY = dropPoint ? dropPoint.y : undefined;
@@ -1538,10 +1584,56 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.requestRenderAll();
   }, [roughMode]);
 
+  // Enforce Read-Only Canvas Lock when 1-Hour Free Meeting Timer Expires
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    if (isEditLocked) {
+      const active = canvas.getActiveObject();
+      if (active && (active as any).isEditing) {
+        (active as any).exitEditing();
+      }
+      canvas.discardActiveObject();
+      clearGuidelines(canvas);
+      clearAnchorPoints(canvas);
+      canvas.isDrawingMode = false;
+      canvas.selection = false;
+      canvas.defaultCursor = 'grab';
+      canvas.setCursor('grab');
+      canvas.getObjects().forEach((obj: any) => {
+        obj.set({ selectable: false, evented: false });
+      });
+      setSelectedObject(null);
+      if (activeToolRef.current !== 'hand' && activeToolRef.current !== 'laser') {
+        setActiveTool('hand');
+      }
+      canvas.requestRenderAll();
+    } else {
+      canvas.getObjects().forEach((obj: any) => {
+        if (!obj.isGuideline && !obj.isAnchorPoint) {
+          obj.set({ selectable: true, evented: true });
+        }
+      });
+      canvas.selection = activeToolRef.current === 'select';
+      canvas.defaultCursor = activeToolRef.current === 'hand' ? 'grab' : 'default';
+      canvas.setCursor(canvas.defaultCursor);
+      canvas.requestRenderAll();
+    }
+  }, [isEditLocked, setSelectedObject, setActiveTool]);
+
   // Sync tool mode changes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+
+    if (isEditLocked) {
+      canvas.isDrawingMode = false;
+      canvas.selection = false;
+      canvas.defaultCursor = activeTool === 'laser' ? 'crosshair' : 'grab';
+      canvas.setCursor(canvas.defaultCursor);
+      return;
+    }
 
     if (activeTool === 'pencil') {
       canvas.isDrawingMode = true;
@@ -1590,6 +1682,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Creation Utilities
   const addRectangle = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1617,6 +1710,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
   const addCircle = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1641,6 +1735,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
   const addDiamond = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1672,6 +1767,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
   const addDrawioShape = useCallback((shapeId: DrawioShapeId, dropX?: number, dropY?: number) => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const center = getCanvasCenter();
@@ -1697,6 +1793,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   addDrawioShapeRef.current = addDrawioShape;
 
   const addStickyNote = useCallback((initialText = 'Idea or task...') => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1745,6 +1842,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [selectedFill, getCanvasCenter, saveHistory, setActiveTool]);
 
   const addText = useCallback((initialText = '') => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1772,6 +1870,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [getCanvasCenter, setActiveTool, setSelectedObject]);
 
   const addArrow = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { x, y } = getCanvasCenter();
@@ -1827,6 +1926,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Pre-built Starter Templates Injection
   const applyTemplate = useCallback((templateId: TemplateId) => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     injectTemplate(canvas, templateId);
@@ -1837,6 +1937,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // One-click Tidy Up & Auto-alignment
   const tidyUp = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     tidyUpCanvasObjects(canvas, (obj) => {
@@ -1855,6 +1956,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   // Contextual styling actions (uniformly handles single shapes, Draw.io compound shapes, and multi-selections)
   const applyStyleToSelection = useCallback(
     (prop: 'fill' | 'stroke' | 'strokeWidth' | 'strokeDashArray', value: any) => {
+      if (blockIfLocked()) return;
       const canvas = canvasRef.current;
       if (!canvas) return;
       const active = canvas.getActiveObject();
@@ -1907,6 +2009,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   const applyTextStyleToSelection = useCallback(
     (prop: 'fontSize' | 'fontFamily' | 'textAlign', value: number | string) => {
+      if (blockIfLocked()) return;
       const canvas = canvasRef.current;
       if (!canvas) return;
       const active = canvas.getActiveObject();
@@ -1944,6 +2047,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   );
 
   const changeSelectedArrowCurvature = useCallback((isCurved: boolean, curvature = 50) => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -1962,6 +2066,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [saveHistory]);
 
   const changeSelectedArrowhead = useCallback((style: 'end' | 'both' | 'none') => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -1978,6 +2083,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [saveHistory]);
 
   const deleteSelected = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -2039,6 +2145,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   }, [saveHistory]);
 
   const duplicateSelected = useCallback(async () => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -2084,6 +2191,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Group Multi-Selected Objects (Ctrl+G)
   const groupSelected = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -2120,6 +2228,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Ungroup Grouped Objects (Ctrl+Shift+G)
   const ungroupSelected = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -2170,6 +2279,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Toggle Hand-Drawn Sketchy style on Selected Object(s)
   const toggleSelectedRough = useCallback(() => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const active = canvas.getActiveObject();
@@ -2353,6 +2463,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Dynamic Image Ingestion (Upload, Paste, Drag & Drop)
   const addImageFromURL = useCallback(async (dataUrl: string, x?: number, y?: number) => {
+    if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 

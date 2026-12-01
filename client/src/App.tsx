@@ -1,6 +1,7 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useEffect, useState } from 'react';
 import { useFabricCanvas } from './hooks/useFabricCanvas';
 import { useCanvasStore } from './store/canvasStore';
+import { fetchMeRequest } from './services/authService';
 import { TopBar } from './components/header/TopBar';
 import { FloatingDock } from './components/toolbar/FloatingDock';
 import { ShapesPanel } from './components/toolbar/ShapesPanel';
@@ -15,12 +16,16 @@ import { QuickStartCard } from './components/modals/QuickStartCard';
 import { ShareModal } from './components/modals/ShareModal';
 import { AIPromptModal } from './components/modals/AIPromptModal';
 import { TemplatesModal } from './components/modals/TemplatesModal';
+import { MeetingLimitBanner, MeetingLimitModal } from './components/modals/MeetingLimitModal';
+import { AuthPages } from './components/auth/AuthPages';
 import { parsePromptToTopology, compileAndInjectDiagram } from './services/aiCompiler';
 
-export function App() {
+function BoardWorkspace({ visible }: { visible: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const showGrid = useCanvasStore((state) => state.showGrid);
   const zoom = useCanvasStore((state) => state.zoom);
+  const isEditLocked = useCanvasStore((state) => state.isEditLocked);
+  const setIsMeetingLimitModalOpen = useCanvasStore((state) => state.setIsMeetingLimitModalOpen);
 
   const {
     canvasRef,
@@ -63,11 +68,18 @@ export function App() {
     applyTemplate,
   } = useFabricCanvas(containerRef);
 
-  const handleGenerateAIDiagram = useCallback((prompt: string) => {
-    if (!canvasRef.current) return;
-    const topology = parsePromptToTopology(prompt);
-    compileAndInjectDiagram(canvasRef.current, topology);
-  }, [canvasRef]);
+  const handleGenerateAIDiagram = useCallback(
+    (prompt: string) => {
+      if (isEditLocked) {
+        setIsMeetingLimitModalOpen(true);
+        return;
+      }
+      if (!canvasRef.current) return;
+      const topology = parsePromptToTopology(prompt);
+      compileAndInjectDiagram(canvasRef.current, topology);
+    },
+    [canvasRef, isEditLocked, setIsMeetingLimitModalOpen]
+  );
 
   // Dynamic grid style synchronized with viewport panning
   const gridBackground = showGrid
@@ -85,6 +97,7 @@ export function App() {
         width: '100vw',
         height: '100vh',
         overflow: 'hidden',
+        display: visible ? 'block' : 'none',
         ...gridBackground,
       }}
     >
@@ -95,6 +108,9 @@ export function App() {
         onExportJSON={exportJSON}
         onCopyImage={copyCanvasToClipboard}
       />
+
+      {/* Read-Only Lock Notice Banner (shown after 1-hour limit) */}
+      <MeetingLimitBanner />
 
       {/* "Follow Me" Presenter Mode Floating Banner */}
       <FollowBanner />
@@ -179,7 +195,65 @@ export function App() {
       <ShareModal />
       <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
       <TemplatesModal onSelectTemplate={applyTemplate} />
+      <MeetingLimitModal />
     </main>
+  );
+}
+
+export function App() {
+  const authRoute = useCanvasStore((state) => state.authRoute);
+  const authToken = useCanvasStore((state) => state.authToken);
+  const tickMeetingTimer = useCanvasStore((state) => state.tickMeetingTimer);
+  const syncRouteFromLocation = useCanvasStore((state) => state.syncRouteFromLocation);
+  const setAuthSession = useCanvasStore((state) => state.setAuthSession);
+  const logout = useCanvasStore((state) => state.logout);
+
+  const [hasEnteredBoard, setHasEnteredBoard] = useState(authRoute === 'board');
+
+  useEffect(() => {
+    if (authRoute === 'board') {
+      setHasEnteredBoard(true);
+    }
+  }, [authRoute]);
+
+  // Keep 1-hour free meeting countdown accurate every second
+  useEffect(() => {
+    tickMeetingTimer();
+    const interval = window.setInterval(() => {
+      tickMeetingTimer();
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [tickMeetingTimer]);
+
+  // Support Browser Back/Forward across /b/:id, /login, /register
+  useEffect(() => {
+    window.addEventListener('popstate', syncRouteFromLocation);
+    return () => window.removeEventListener('popstate', syncRouteFromLocation);
+  }, [syncRouteFromLocation]);
+
+  // Verify persisted session token once on app load
+  useEffect(() => {
+    if (!authToken) return;
+    fetchMeRequest(authToken)
+      .then(({ user }) => {
+        if (user) {
+          localStorage.setItem('collabspace_auth_user', JSON.stringify(user));
+        }
+      })
+      .catch((err) => {
+        if (err?.message?.includes('401') || err?.message?.includes('Unauthorized')) {
+          logout();
+        }
+      });
+  }, [authToken, setAuthSession, logout]);
+
+  return (
+    <>
+      {authRoute !== 'board' && <AuthPages />}
+      {(hasEnteredBoard || authRoute === 'board') && (
+        <BoardWorkspace visible={authRoute === 'board'} />
+      )}
+    </>
   );
 }
 

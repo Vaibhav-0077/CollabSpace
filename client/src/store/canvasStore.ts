@@ -1,8 +1,24 @@
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import type { ToolType, SelectedObjectState } from '../types/canvas';
+import type { AuthUser } from '../services/authService';
+
+export const MEETING_FREE_LIMIT_SECONDS = 3600; // 1 hour free meeting limit
+export type AuthRoute = 'board' | 'login' | 'register';
 
 const RANDOM_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+
+function resolveRouteFromPath(pathname: string): AuthRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/login') return 'login';
+  if (clean === '/register' || clean === '/signup') return 'register';
+  return 'board';
+}
+
+function computeRemainingSeconds(startedAt: number): number {
+  const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+  return Math.max(0, MEETING_FREE_LIMIT_SECONDS - elapsedSec);
+}
 
 export interface CollaboratorInfo {
   socketId: string;
@@ -42,6 +58,15 @@ interface CanvasStoreState {
   isShapesPanelOpen: boolean;
   selectedObject: SelectedObjectState | null;
 
+  // Auth, Routing & 1-Hour Meeting Timer Limit
+  authRoute: AuthRoute;
+  authToken: string | null;
+  authUser: AuthUser | null;
+  guestSessionStartedAt: number;
+  remainingSeconds: number;
+  isEditLocked: boolean;
+  isMeetingLimitModalOpen: boolean;
+
   // Real-Time Multiplayer State
   isConnected: boolean;
   mySocketId: string | null;
@@ -73,6 +98,15 @@ interface CanvasStoreState {
   toggleShapesPanel: () => void;
   setSelectedObject: (obj: SelectedObjectState | null) => void;
 
+  // Auth & Meeting Timer Actions
+  navigateTo: (route: AuthRoute) => void;
+  syncRouteFromLocation: () => void;
+  setAuthSession: (token: string, user: AuthUser) => void;
+  logout: () => void;
+  setIsMeetingLimitModalOpen: (open: boolean) => void;
+  tickMeetingTimer: () => void;
+  forceExpireMeetingTimer: () => void;
+
   // Real-time Actions
   setIsConnected: (connected: boolean) => void;
   setMySocketId: (id: string | null) => void;
@@ -85,13 +119,56 @@ interface CanvasStoreState {
   setFollowingSocketId: (id: string | null) => void;
 }
 
-export const useCanvasStore = create<CanvasStoreState>((set) => {
+export const useCanvasStore = create<CanvasStoreState>((set, get) => {
   // Check URL or localStorage for room ID
   const pathParts = window.location.pathname.split('/');
-  const existingBoardId = pathParts[1] === 'b' && pathParts[2] ? pathParts[2] : nanoid(12);
-  
-  const savedName = localStorage.getItem('collabspace_nickname') || `Guest ${Math.floor(100 + Math.random() * 900)}`;
-  const savedColor = localStorage.getItem('collabspace_color') || RANDOM_COLORS[Math.floor(Math.random() * RANDOM_COLORS.length)];
+  const existingBoardId =
+    pathParts[1] === 'b' && pathParts[2]
+      ? pathParts[2]
+      : localStorage.getItem('collabspace_last_board_id') || nanoid(12);
+
+  const initialRoute = resolveRouteFromPath(window.location.pathname);
+
+  let savedToken: string | null = null;
+  let savedAuthUser: AuthUser | null = null;
+  try {
+    savedToken = localStorage.getItem('collabspace_auth_token');
+    const rawUser = localStorage.getItem('collabspace_auth_user');
+    if (savedToken && rawUser) {
+      savedAuthUser = JSON.parse(rawUser);
+    }
+  } catch {
+    savedToken = null;
+    savedAuthUser = null;
+  }
+
+  let guestSessionStartedAt = Date.now();
+  try {
+    const rawStart = localStorage.getItem('collabspace_guest_meeting_start');
+    if (rawStart) {
+      const parsed = Number(rawStart);
+      if (Number.isFinite(parsed) && parsed > 0 && parsed <= Date.now()) {
+        guestSessionStartedAt = parsed;
+      } else {
+        localStorage.setItem('collabspace_guest_meeting_start', String(guestSessionStartedAt));
+      }
+    } else {
+      localStorage.setItem('collabspace_guest_meeting_start', String(guestSessionStartedAt));
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+
+  const initialRemaining = computeRemainingSeconds(guestSessionStartedAt);
+  const initialLocked = !savedAuthUser && initialRemaining <= 0;
+
+  const savedName =
+    savedAuthUser?.name ||
+    localStorage.getItem('collabspace_nickname') ||
+    `Guest ${Math.floor(100 + Math.random() * 900)}`;
+  const savedColor =
+    localStorage.getItem('collabspace_color') ||
+    RANDOM_COLORS[Math.floor(Math.random() * RANDOM_COLORS.length)];
   const savedTheme = (localStorage.getItem('collabspace_theme') as 'dark' | 'light') || 'dark';
   const savedRoughMode = localStorage.getItem('collabspace_rough_mode') === 'true';
 
@@ -117,6 +194,14 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     isTemplatesModalOpen: false,
     isShapesPanelOpen: false,
     selectedObject: null,
+
+    authRoute: initialRoute,
+    authToken: savedToken,
+    authUser: savedAuthUser,
+    guestSessionStartedAt,
+    remainingSeconds: initialRemaining,
+    isEditLocked: initialLocked,
+    isMeetingLimitModalOpen: initialLocked && initialRoute === 'board',
 
     // Real-time state
     isConnected: false,
@@ -166,6 +251,108 @@ export const useCanvasStore = create<CanvasStoreState>((set) => {
     setIsShapesPanelOpen: (isShapesPanelOpen) => set({ isShapesPanelOpen }),
     toggleShapesPanel: () => set((state) => ({ isShapesPanelOpen: !state.isShapesPanelOpen })),
     setSelectedObject: (selectedObject) => set({ selectedObject }),
+
+    // Auth & Meeting Timer Actions
+    navigateTo: (authRoute) => {
+      const targetPath =
+        authRoute === 'login'
+          ? '/login'
+          : authRoute === 'register'
+          ? '/register'
+          : `/b/${get().boardId}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      set({ authRoute });
+    },
+    syncRouteFromLocation: () => {
+      const route = resolveRouteFromPath(window.location.pathname);
+      const pathParts = window.location.pathname.split('/');
+      if (pathParts[1] === 'b' && pathParts[2]) {
+        set({ authRoute: route, boardId: pathParts[2] });
+      } else {
+        set({ authRoute: route });
+      }
+    },
+    setAuthSession: (authToken, authUser) => {
+      try {
+        localStorage.setItem('collabspace_auth_token', authToken);
+        localStorage.setItem('collabspace_auth_user', JSON.stringify(authUser));
+        localStorage.setItem('collabspace_nickname', authUser.name);
+      } catch {
+        // Ignore storage errors
+      }
+      const targetBoardPath = `/b/${get().boardId}`;
+      if (window.location.pathname !== targetBoardPath) {
+        window.history.pushState({}, '', targetBoardPath);
+      }
+      set({
+        authToken,
+        authUser,
+        nickname: authUser.name,
+        isEditLocked: false,
+        isMeetingLimitModalOpen: false,
+        authRoute: 'board',
+      });
+    },
+    logout: () => {
+      try {
+        localStorage.removeItem('collabspace_auth_token');
+        localStorage.removeItem('collabspace_auth_user');
+      } catch {
+        // Ignore storage errors
+      }
+      const rem = computeRemainingSeconds(get().guestSessionStartedAt);
+      const locked = rem <= 0;
+      set({
+        authToken: null,
+        authUser: null,
+        remainingSeconds: rem,
+        isEditLocked: locked,
+        isMeetingLimitModalOpen: locked && get().authRoute === 'board',
+      });
+    },
+    setIsMeetingLimitModalOpen: (isMeetingLimitModalOpen) => set({ isMeetingLimitModalOpen }),
+    tickMeetingTimer: () => {
+      const state = get();
+      if (state.authUser) {
+        if (state.isEditLocked) {
+          set({ isEditLocked: false, isMeetingLimitModalOpen: false });
+        }
+        return;
+      }
+      const nextRemaining = computeRemainingSeconds(state.guestSessionStartedAt);
+      const justExpired = state.remainingSeconds > 0 && nextRemaining === 0;
+      const shouldLock = nextRemaining <= 0;
+
+      if (
+        nextRemaining !== state.remainingSeconds ||
+        shouldLock !== state.isEditLocked ||
+        justExpired
+      ) {
+        set({
+          remainingSeconds: nextRemaining,
+          isEditLocked: shouldLock,
+          isMeetingLimitModalOpen: justExpired ? true : state.isMeetingLimitModalOpen,
+        });
+      }
+    },
+    forceExpireMeetingTimer: () => {
+      const state = get();
+      if (state.authUser) return;
+      const expiredStart = Date.now() - MEETING_FREE_LIMIT_SECONDS * 1000;
+      try {
+        localStorage.setItem('collabspace_guest_meeting_start', String(expiredStart));
+      } catch {
+        // Ignore storage errors
+      }
+      set({
+        guestSessionStartedAt: expiredStart,
+        remainingSeconds: 0,
+        isEditLocked: true,
+        isMeetingLimitModalOpen: true,
+      });
+    },
 
     // Real-time actions
     setIsConnected: (isConnected) => set({ isConnected }),
