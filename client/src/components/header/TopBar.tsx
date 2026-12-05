@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, 
   Share2, 
@@ -15,7 +15,11 @@ import {
   Lock,
   LogIn,
   LogOut,
-  ShieldCheck
+  ShieldCheck,
+  SlidersHorizontal,
+  ChevronDown,
+  ExternalLink,
+  Grid
 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 
@@ -24,6 +28,7 @@ interface TopBarProps {
   onExportSVG: () => void;
   onExportJSON: () => void;
   onCopyImage: () => Promise<boolean>;
+  centerContent?: React.ReactNode;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({ 
@@ -31,24 +36,38 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportSVG,
   onExportJSON,
   onCopyImage,
+  centerContent,
 }) => {
-  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'account' | 'export' | 'settings' | null>(null);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  const toggleMenu = (menu: 'account' | 'export' | 'settings') => {
+    setOpenMenu((prev) => (prev === menu ? null : menu));
+  };
 
   useEffect(() => {
+    if (!openMenu) return;
+
     const handleClickOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
-        setIsExportMenuOpen(false);
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || !target.closest('[data-header-menu]')) {
+        setOpenMenu(null);
       }
     };
-    if (isExportMenuOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isExportMenuOpen]);
+  }, [openMenu]);
 
   const handleCopy = async () => {
     const success = await onCopyImage();
@@ -72,6 +91,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     setFollowingSocketId,
     roughMode,
     toggleRoughMode,
+    showGrid,
+    toggleGrid,
     authUser,
     logout,
     navigateTo,
@@ -92,8 +113,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="top-bar">
-      {/* Brand & Board Title */}
-      <div className="top-bar-interactive glass-panel" style={{ padding: '3px 8px' }}>
+      {/* Left: Brand Identity, Editable Title & Connection Status */}
+      <div className="top-bar-interactive top-bar-left">
         <div className="brand-badge">
           <div className="brand-icon-wrapper">
             <Sparkles size={14} />
@@ -128,8 +149,13 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Collaborator Avatars & Actions */}
-      <div className="top-bar-interactive glass-panel" style={{ padding: '4px 8px' }}>
+      {/* Middle: Primary Drawing & Shapes Dock */}
+      {centerContent && (
+        <div className="top-bar-center">{centerContent}</div>
+      )}
+
+      {/* Right: Session Timer, Account, Share, Export & Canvas Preferences */}
+      <div className="top-bar-interactive top-bar-right">
         {/* Remote Collaborator Avatars */}
         {otherCollaborators.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', marginRight: '4px', gap: '-6px' }}>
@@ -216,38 +242,60 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* 1-Hour Meeting Timer / Authenticated Status Pill */}
         {authUser ? (
-          <div className="topbar-account-group">
-            <span
-              className="meeting-timer-pill unlocked"
-              title={`Signed in as ${authUser.email} — Unlimited editing`}
+          <div style={{ position: 'relative' }} data-header-menu>
+            <button
+              type="button"
+              className={`topbar-account-btn ${openMenu === 'account' ? 'active' : ''}`}
+              onClick={() => toggleMenu('account')}
+              aria-expanded={openMenu === 'account'}
+              aria-haspopup="menu"
+              title={`${authUser.name} (${authUser.email}) — Unlimited editing`}
             >
-              <ShieldCheck size={13} />
-              <span>Unlimited</span>
-            </span>
-            <div
-              className="topbar-user-badge"
-              title={`${authUser.name} (${authUser.email})`}
-            >
-              <div
-                style={{
-                  width: '18px',
-                  height: '18px',
-                  borderRadius: '50%',
-                  backgroundColor: userColor,
-                  border: '2px solid rgba(255,255,255,0.4)',
-                  flexShrink: 0,
-                }}
-              />
-              <span>{authUser.name}</span>
-              <button
-                type="button"
-                className="topbar-logout-btn"
-                onClick={logout}
-                title="Sign Out"
+              <span
+                className="topbar-account-avatar"
+                style={{ backgroundColor: userColor }}
               >
-                <LogOut size={13} />
-              </button>
-            </div>
+                {authUser.name.charAt(0).toUpperCase()}
+              </span>
+              <span className="topbar-account-name">{authUser.name}</span>
+              <ChevronDown
+                size={13}
+                className={`topbar-chevron ${openMenu === 'account' ? 'rotated' : ''}`}
+              />
+            </button>
+
+            {openMenu === 'account' && (
+              <div className="export-dropdown-menu glass-panel topbar-account-menu" role="menu">
+                <div className="topbar-account-header">
+                  <div className="topbar-account-identity">
+                    <span className="export-item-title">{authUser.name}</span>
+                    <span className="export-item-desc">{authUser.email}</span>
+                  </div>
+                  <span className="meeting-timer-pill unlocked topbar-account-status">
+                    <ShieldCheck size={12} />
+                    <span>Unlimited</span>
+                  </span>
+                </div>
+
+                <div className="export-menu-divider" />
+
+                <button
+                  type="button"
+                  className="export-menu-item topbar-danger-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    logout();
+                  }}
+                >
+                  <LogOut size={15} style={{ flexShrink: 0 }} />
+                  <div className="export-item-text">
+                    <span className="export-item-title">Sign Out</span>
+                    <span className="export-item-desc">Switch back to guest session</span>
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="topbar-account-group">
@@ -287,53 +335,44 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="dock-divider" style={{ height: '20px' }} />
 
-        {/* Share Button */}
+        {/* Collaboration: Share & Export */}
         <button
           type="button"
-          className="dock-tool-btn"
-          style={{ width: 'auto', padding: '0 12px', gap: '6px', fontSize: '13px', fontWeight: 600, color: 'var(--accent-light)' }}
+          className="topbar-share-btn"
           onClick={() => setIsShareModalOpen(true)}
+          title="Share Board Invite Link"
         >
-          <Share2 size={15} />
+          <Share2 size={14} />
           <span>Share</span>
           {otherCollaborators.length > 0 && (
-            <span
-              style={{
-                background: 'var(--accent-primary)',
-                color: '#fff',
-                fontSize: '10px',
-                padding: '1px 5px',
-                borderRadius: '10px',
-                marginLeft: '2px',
-              }}
-            >
-              {otherCollaborators.length + 1}
-            </span>
+            <span className="topbar-share-count">{otherCollaborators.length + 1}</span>
           )}
         </button>
 
-        {/* Export & Share Dropdown Menu */}
-        <div style={{ position: 'relative' }} ref={exportMenuRef}>
+        {/* Export Dropdown Menu */}
+        <div style={{ position: 'relative' }} data-header-menu>
           <button
             type="button"
-            className={`dock-tool-btn ${isExportMenuOpen ? 'active' : ''}`}
-            style={{ width: '34px', height: '34px' }}
-            onClick={() => setIsExportMenuOpen((prev) => !prev)}
+            className={`dock-tool-btn topbar-icon-btn ${openMenu === 'export' ? 'active' : ''}`}
+            onClick={() => toggleMenu('export')}
+            aria-expanded={openMenu === 'export'}
+            aria-haspopup="menu"
             title="Export & Download Canvas"
           >
-            <Download size={16} />
+            <Download size={15} />
           </button>
 
-          {isExportMenuOpen && (
-            <div className="export-dropdown-menu glass-panel">
+          {openMenu === 'export' && (
+            <div className="export-dropdown-menu glass-panel" role="menu">
               <div className="export-menu-header">Export Canvas</div>
 
               <button
                 type="button"
                 className="export-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onExportPNG();
-                  setIsExportMenuOpen(false);
+                  setOpenMenu(null);
                 }}
               >
                 <FileImage size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
@@ -346,9 +385,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 className="export-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onExportSVG();
-                  setIsExportMenuOpen(false);
+                  setOpenMenu(null);
                 }}
               >
                 <FileCode size={15} style={{ color: '#38bdf8', flexShrink: 0 }} />
@@ -361,6 +401,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 className="export-menu-item"
+                role="menuitem"
                 onClick={handleCopy}
               >
                 {copiedSuccess ? (
@@ -381,9 +422,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 className="export-menu-item"
+                role="menuitem"
                 onClick={() => {
                   onExportJSON();
-                  setIsExportMenuOpen(false);
+                  setOpenMenu(null);
                 }}
               >
                 <Download size={15} style={{ color: '#ec4899', flexShrink: 0 }} />
@@ -396,41 +438,120 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Architect / Hand-Drawn Sketchy Mode Toggle */}
-        <button
-          type="button"
-          className={`rough-mode-toggle-btn ${roughMode ? 'active' : ''}`}
-          onClick={toggleRoughMode}
-          title={roughMode ? "Switch to Architect Mode (Clean & Crisp)" : "Switch to Hand-Drawn Mode (Rough.js Sketchy Style)"}
-        >
-          <PencilLine size={14} />
-          <span className="rough-mode-label">{roughMode ? 'Sketchy' : 'Architect'}</span>
-        </button>
+        {/* Workspace Settings & Links Dropdown */}
+        <div style={{ position: 'relative' }} data-header-menu>
+          <button
+            type="button"
+            className={`dock-tool-btn topbar-icon-btn ${openMenu === 'settings' ? 'active' : ''}`}
+            onClick={() => toggleMenu('settings')}
+            aria-expanded={openMenu === 'settings'}
+            aria-haspopup="menu"
+            title="Workspace Preferences & Links"
+            style={{ position: 'relative' }}
+          >
+            <SlidersHorizontal size={15} />
+            {roughMode && <span className="settings-active-dot" aria-hidden="true" />}
+          </button>
 
-        {/* Theme Toggle */}
-        <button
-          type="button"
-          className="dock-tool-btn"
-          style={{ width: '34px', height: '34px' }}
-          onClick={toggleTheme}
-          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-        >
-          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-        </button>
+          {openMenu === 'settings' && (
+            <div className="export-dropdown-menu glass-panel topbar-settings-menu" role="menu">
+              <div className="export-menu-header">Workspace Settings</div>
 
-        {/* Open Source / GitHub */}
-        <a
-          href="https://github.com/Vaibhav-0077/CollabSpace"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="dock-tool-btn"
-          style={{ width: '34px', height: '34px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          title="CollabSpace on GitHub"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-            <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-          </svg>
-        </a>
+              <button
+                type="button"
+                className="export-menu-item topbar-setting-row"
+                role="menuitemcheckbox"
+                aria-checked={roughMode}
+                onClick={toggleRoughMode}
+              >
+                <PencilLine
+                  size={15}
+                  style={{ color: roughMode ? '#f59e0b' : 'var(--text-secondary)', flexShrink: 0 }}
+                />
+                <div className="export-item-text">
+                  <span className="export-item-title">Sketchy Style</span>
+                  <span className="export-item-desc">
+                    {roughMode ? 'Rough.js hand-drawn strokes' : 'Crisp architect geometry'}
+                  </span>
+                </div>
+                <span className={`topbar-switch ${roughMode ? 'on' : ''}`}>
+                  <span className="topbar-switch-thumb" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="export-menu-item topbar-setting-row"
+                role="menuitemcheckbox"
+                aria-checked={theme === 'dark'}
+                onClick={toggleTheme}
+              >
+                {theme === 'dark' ? (
+                  <Moon size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
+                ) : (
+                  <Sun size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
+                )}
+                <div className="export-item-text">
+                  <span className="export-item-title">
+                    {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
+                  </span>
+                  <span className="export-item-desc">Toggle interface appearance</span>
+                </div>
+                <span className={`topbar-switch ${theme === 'dark' ? 'on' : ''}`}>
+                  <span className="topbar-switch-thumb" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="export-menu-item topbar-setting-row"
+                role="menuitemcheckbox"
+                aria-checked={showGrid}
+                onClick={toggleGrid}
+              >
+                <Grid
+                  size={15}
+                  style={{ color: showGrid ? '#10b981' : 'var(--text-secondary)', flexShrink: 0 }}
+                />
+                <div className="export-item-text">
+                  <span className="export-item-title">Dot Grid</span>
+                  <span className="export-item-desc">
+                    {showGrid ? 'Alignment dots visible' : 'Blank canvas background'}
+                  </span>
+                </div>
+                <span className={`topbar-switch ${showGrid ? 'on' : ''}`}>
+                  <span className="topbar-switch-thumb" />
+                </span>
+              </button>
+
+              <div className="export-menu-divider" />
+
+              <a
+                href="https://github.com/Vaibhav-0077/CollabSpace"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="export-menu-item"
+                role="menuitem"
+                onClick={() => setOpenMenu(null)}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  style={{ color: 'var(--text-secondary)', flexShrink: 0 }}
+                >
+                  <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+                </svg>
+                <div className="export-item-text">
+                  <span className="export-item-title">GitHub Repository</span>
+                  <span className="export-item-desc">Source code & releases</span>
+                </div>
+                <ExternalLink size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+              </a>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );

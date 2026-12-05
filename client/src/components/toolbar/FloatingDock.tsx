@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { 
   MousePointer2, 
   Hand, 
@@ -15,6 +15,8 @@ import {
   LayoutGrid,
   LayoutTemplate,
   Shapes,
+  Plus,
+  ChevronDown,
   Undo2, 
   Redo2 
 } from 'lucide-react';
@@ -41,6 +43,9 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   onTidyUp,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+
   const { 
     activeTool, 
     setActiveTool, 
@@ -54,6 +59,29 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     setIsMeetingLimitModalOpen,
   } = useCanvasStore();
 
+  useEffect(() => {
+    if (!isMoreMenuOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setIsMoreMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMoreMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMoreMenuOpen]);
+
   const handleToolSelect = (tool: ToolType) => {
     if (isEditLocked && tool !== 'hand' && tool !== 'select') {
       setIsMeetingLimitModalOpen(true);
@@ -63,6 +91,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   };
 
   const handleImageUploadClick = () => {
+    setIsMoreMenuOpen(false);
     if (isEditLocked) {
       setIsMeetingLimitModalOpen(true);
       return;
@@ -83,7 +112,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   };
 
   return (
-    <div className="floating-dock-container glass-panel">
+    <div className={`floating-dock-container glass-panel ${isMoreMenuOpen ? 'has-open-menu' : ''}`}>
       {/* Selection & Pan */}
       <button
         type="button"
@@ -196,16 +225,6 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         <span className="tool-tooltip">Magnetic Connector <kbd>A</kbd></span>
       </button>
 
-      {/* Insert Image */}
-      <button
-        type="button"
-        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
-        onClick={handleImageUploadClick}
-        aria-label="Insert Image"
-      >
-        <ImageIcon size={16} />
-        <span className="tool-tooltip">Image <kbd>Ctrl+V</kbd></span>
-      </button>
       <input
         type="file"
         ref={fileInputRef}
@@ -228,43 +247,91 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
       <div className="dock-divider" />
 
-      {/* Tidy Up Auto-Alignment */}
-      {onTidyUp && (
+      {/* Insert Image, Tidy Up Layout & Templates Dropdown */}
+      <div style={{ position: 'relative' }} ref={moreMenuRef}>
         <button
           type="button"
-          className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
-          style={{ color: '#38bdf8' }}
-          onClick={() => {
-            if (isEditLocked) {
-              setIsMeetingLimitModalOpen(true);
-              return;
-            }
-            onTidyUp();
-          }}
-          aria-label="Tidy Up Layout"
+          className={`dock-tool-btn dock-more-btn ${isMoreMenuOpen ? 'active' : ''}`}
+          onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+          aria-expanded={isMoreMenuOpen}
+          aria-haspopup="menu"
+          aria-label="More Tools (Image, Tidy Up, Templates)"
         >
-          <LayoutGrid size={16} />
-          <span className="tool-tooltip">Tidy Up Layout</span>
+          <Plus size={15} />
+          <ChevronDown
+            size={11}
+            className={`topbar-chevron ${isMoreMenuOpen ? 'rotated' : ''}`}
+            style={{ color: isMoreMenuOpen ? '#ffffff' : undefined }}
+          />
+          {!isMoreMenuOpen && (
+            <span className="tool-tooltip">Insert &amp; Layout Tools</span>
+          )}
         </button>
-      )}
 
-      {/* Pre-built Templates Library */}
-      <button
-        type="button"
-        className={`dock-tool-btn ${isEditLocked ? 'dock-tool-locked' : ''}`}
-        style={{ color: '#818cf8' }}
-        onClick={() => {
-          if (isEditLocked) {
-            setIsMeetingLimitModalOpen(true);
-            return;
-          }
-          setIsTemplatesModalOpen(true);
-        }}
-        aria-label="Templates Library"
-      >
-        <LayoutTemplate size={16} />
-        <span className="tool-tooltip">Templates</span>
-      </button>
+        {isMoreMenuOpen && (
+          <div className="export-dropdown-menu glass-panel dock-dropdown-menu" role="menu">
+            <div className="export-menu-header">Canvas Tools</div>
+
+            <button
+              type="button"
+              className={`export-menu-item ${isEditLocked ? 'dock-tool-locked' : ''}`}
+              role="menuitem"
+              onClick={handleImageUploadClick}
+            >
+              <ImageIcon size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
+              <div className="export-item-text" style={{ flex: 1 }}>
+                <span className="export-item-title">Insert Image</span>
+                <span className="export-item-desc">Upload PNG, JPG or SVG</span>
+              </div>
+              <kbd className="dock-menu-kbd">Ctrl+V</kbd>
+            </button>
+
+            {onTidyUp && (
+              <button
+                type="button"
+                className={`export-menu-item ${isEditLocked ? 'dock-tool-locked' : ''}`}
+                role="menuitem"
+                onClick={() => {
+                  setIsMoreMenuOpen(false);
+                  if (isEditLocked) {
+                    setIsMeetingLimitModalOpen(true);
+                    return;
+                  }
+                  onTidyUp();
+                }}
+              >
+                <LayoutGrid size={15} style={{ color: '#38bdf8', flexShrink: 0 }} />
+                <div className="export-item-text">
+                  <span className="export-item-title">Tidy Up Layout</span>
+                  <span className="export-item-desc">Auto-align &amp; space elements</span>
+                </div>
+              </button>
+            )}
+
+            <div className="export-menu-divider" />
+
+            <button
+              type="button"
+              className={`export-menu-item ${isEditLocked ? 'dock-tool-locked' : ''}`}
+              role="menuitem"
+              onClick={() => {
+                setIsMoreMenuOpen(false);
+                if (isEditLocked) {
+                  setIsMeetingLimitModalOpen(true);
+                  return;
+                }
+                setIsTemplatesModalOpen(true);
+              }}
+            >
+              <LayoutTemplate size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
+              <div className="export-item-text">
+                <span className="export-item-title">Templates</span>
+                <span className="export-item-desc">Cloud, Flowchart &amp; Sprint starters</span>
+              </div>
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* AI Superpower */}
       <button

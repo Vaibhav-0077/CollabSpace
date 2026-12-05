@@ -48,8 +48,9 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   const hasShape = (!isTextbox || isGroup) && !isConnector;
   const hasText = isTextbox || isGroup || selectedObject.fontSize !== undefined;
 
-  // Clamped position to keep toolbar in viewport
-  const isNearTop = selectedObject.top < 140;
+  // Clamped position to keep toolbar in viewport below header
+  const topClearance = window.innerWidth <= 1180 ? 175 : 120;
+  const isNearTop = selectedObject.top < topClearance;
   const leftPos = Math.max(220, Math.min(window.innerWidth - 220, selectedObject.left));
   const topPos = isNearTop
     ? selectedObject.top + (selectedObject.height || 100) + 14
