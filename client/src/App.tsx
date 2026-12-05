@@ -101,12 +101,26 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         ...gridBackground,
       }}
     >
-      {/* Top Header Bar */}
+      {/* Top Header Bar with Centered Tools Dock */}
       <TopBar
         onExportPNG={exportPNG}
         onExportSVG={exportSVG}
         onExportJSON={exportJSON}
         onCopyImage={copyCanvasToClipboard}
+        centerContent={
+          <FloatingDock
+            onAddRectangle={addRectangle}
+            onAddCircle={addCircle}
+            onAddDiamond={addDiamond}
+            onAddStickyNote={addStickyNote}
+            onAddText={addText}
+            onAddArrow={addArrow}
+            onUploadImage={addImageFromURL}
+            onUndo={undo}
+            onRedo={redo}
+            onTidyUp={tidyUp}
+          />
+        }
       />
 
       {/* Read-Only Lock Notice Banner (shown after 1-hour limit) */}
@@ -174,20 +188,6 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         onZoomOut={zoomOut}
         onResetZoom={resetZoom}
         onFitToContent={fitToContent}
-      />
-
-      {/* Centered Top Floating Dock (Excalidraw UX) */}
-      <FloatingDock
-        onAddRectangle={addRectangle}
-        onAddCircle={addCircle}
-        onAddDiamond={addDiamond}
-        onAddStickyNote={addStickyNote}
-        onAddText={addText}
-        onAddArrow={addArrow}
-        onUploadImage={addImageFromURL}
-        onUndo={undo}
-        onRedo={redo}
-        onTidyUp={tidyUp}
       />
 
       {/* Modals & Sidebars */}

@@ -32,6 +32,8 @@ Thumbs.db
 *.sw?
 
 # Personal notes & local runtime data
+COLLABSPACE_DEEP_RESEARCH.md
+PROJECT_DOCUMENTATION.md
 updated.md
 updates.md
 .data/
