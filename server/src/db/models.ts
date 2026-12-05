@@ -1,0 +1,74 @@
+import mongoose, { Schema } from 'mongoose';
+
+export interface UserDoc {
+  userId: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  createdAt: number;
+}
+
+export interface BoardDoc {
+  boardId: string;
+  ownerId: string | null;
+  collaboratorIds: string[];
+  title: string;
+  seqId: number;
+  objectCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BoardObjectDoc {
+  boardId: string;
+  objectId: string;
+  data: Record<string, any>;
+  updatedAt: number;
+}
+
+const userSchema = new Schema<UserDoc>(
+  {
+    userId: { type: String, required: true, unique: true, index: true },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    passwordHash: { type: String, required: true },
+    createdAt: { type: Number, default: () => Date.now() },
+  },
+  { versionKey: false }
+);
+
+const boardSchema = new Schema<BoardDoc>(
+  {
+    boardId: { type: String, required: true, unique: true, index: true },
+    ownerId: { type: String, default: null, index: true },
+    collaboratorIds: { type: [String], default: [], index: true },
+    title: { type: String, default: 'Architecture Ideation', trim: true },
+    seqId: { type: Number, default: 0 },
+    objectCount: { type: Number, default: 0 },
+    createdAt: { type: Number, default: () => Date.now() },
+    updatedAt: { type: Number, default: () => Date.now(), index: true },
+  },
+  { versionKey: false }
+);
+
+const boardObjectSchema = new Schema<BoardObjectDoc>(
+  {
+    boardId: { type: String, required: true, index: true },
+    objectId: { type: String, required: true },
+    data: { type: Schema.Types.Mixed, required: true },
+    updatedAt: { type: Number, default: () => Date.now() },
+  },
+  { versionKey: false }
+);
+
+boardObjectSchema.index({ boardId: 1, objectId: 1 }, { unique: true });
+
+export const UserModel =
+  mongoose.models.User || mongoose.model<UserDoc>('User', userSchema, 'users');
+
+export const BoardModel =
+  mongoose.models.Board || mongoose.model<BoardDoc>('Board', boardSchema, 'boards');
+
+export const BoardObjectModel =
+  mongoose.models.BoardObject ||
+  mongoose.model<BoardObjectDoc>('BoardObject', boardObjectSchema, 'board_objects');

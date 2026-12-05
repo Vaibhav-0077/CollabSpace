@@ -22,10 +22,21 @@ export interface CanvasObjectData {
 
 export interface RoomState {
   roomId: string;
+  title: string;
+  ownerId?: string | null;
   users: Record<string, UserPresence>;
   locks: Record<string, EphemeralLock>;
   objects: Record<string, CanvasObjectData>;
   seqId: number;
+}
+
+export interface WorkspaceSummary {
+  boardId: string;
+  title: string;
+  objectCount: number;
+  isOwner: boolean;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ClientToServerEvents {
@@ -37,6 +48,7 @@ export interface ClientToServerEvents {
     guestStartedAt?: number;
   }) => void;
   authenticate: (data: { authToken: string; nickname?: string }) => void;
+  board_rename: (data: { title: string }) => void;
   cursor_move: (data: { x: number; y: number }) => void;
   laser_pointer: (data: { x: number; y: number; color: string }) => void;
   viewport_move: (data: { sceneCenterX: number; sceneCenterY: number; zoom: number }) => void;
@@ -54,6 +66,7 @@ export interface ServerToClientEvents {
     room: RoomState;
     yourSocketId: string;
   }) => void;
+  board_renamed: (data: { title: string }) => void;
   user_joined: (user: UserPresence) => void;
   user_left: (data: { socketId: string }) => void;
   cursor_update: (data: { socketId: string; x: number; y: number }) => void;

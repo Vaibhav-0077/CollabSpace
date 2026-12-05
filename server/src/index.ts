@@ -1,12 +1,13 @@
-import express from 'express';
+import express, { Request, Response } from 'express';
 import { createServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import { z } from 'zod';
+import { connectDatabase, getDatabaseStatus } from './db/connection.js';
 import { roomManager } from './socket/roomManager.js';
-import { authService } from './auth/authService.js';
+import { authService, PublicUser } from './auth/authService.js';
 import { ClientToServerEvents, ServerToClientEvents } from './types.js';
 
 const app = express();
@@ -24,8 +25,8 @@ const allowedOrigins = [
 const corsOriginHandler = (origin: string | undefined, callback: (err: Error | null, origin?: any) => void) => {
   if (!origin) return callback(null, true);
   if (
-    allowedOrigins.includes(origin) || 
-    origin.endsWith('.onrender.com') || 
+    allowedOrigins.includes(origin) ||
+    origin.endsWith('.onrender.com') ||
     process.env.NODE_ENV !== 'production'
   ) {
     return callback(null, true);
@@ -36,14 +37,14 @@ const corsOriginHandler = (origin: string | undefined, callback: (err: Error | n
 // Enable CORS for frontend clients
 app.use(cors({
   origin: corsOriginHandler,
-  methods: ['GET', 'POST', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
-// Auth validation schemas
+// Validation schemas
 const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
   email: z.string().trim().email('Please enter a valid email address'),
@@ -55,15 +56,30 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+const boardTitleSchema = z.object({
+  title: z.string().trim().min(1, 'Board title cannot be empty').max(80),
+});
+
+async function requireAuthUser(req: Request, res: Response): Promise<PublicUser | null> {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+  const user = await authService.getUserFromToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return null;
+  }
+  return user;
+}
+
 // Authentication REST Endpoints
-app.post('/api/auth/register', (req, res) => {
+app.post('/api/auth/register', async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid registration data' });
     return;
   }
   try {
-    const { token, user } = authService.register(
+    const { token, user } = await authService.register(
       parsed.data.name,
       parsed.data.email,
       parsed.data.password
@@ -74,41 +90,102 @@ app.post('/api/auth/register', (req, res) => {
   }
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login data' });
     return;
   }
   try {
-    const { token, user } = authService.login(parsed.data.email, parsed.data.password);
+    const { token, user } = await authService.login(parsed.data.email, parsed.data.password);
     res.json({ token, user });
   } catch (err: any) {
     res.status(401).json({ error: err?.message || 'Invalid credentials' });
   }
 });
 
-app.get('/api/auth/me', (req, res) => {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  const user = authService.getUserFromToken(token);
-  if (!user) {
-    res.status(401).json({ error: 'Unauthorized' });
-    return;
-  }
+app.get('/api/auth/me', async (req, res) => {
+  const user = await requireAuthUser(req, res);
+  if (!user) return;
   res.json({ user });
 });
 
-// Health check endpoint (Render uses this to verify deployment)
+// Workspace / Boards CRUD REST Endpoints (for authenticated users)
+app.get('/api/boards', async (req, res) => {
+  const user = await requireAuthUser(req, res);
+  if (!user) return;
+  try {
+    const boards = await roomManager.listBoardsForUser(user.id);
+    res.json({ boards });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load workspaces' });
+  }
+});
+
+app.post('/api/boards', async (req, res) => {
+  const user = await requireAuthUser(req, res);
+  if (!user) return;
+  const rawTitle = typeof req.body?.title === 'string' ? req.body.title : undefined;
+  try {
+    const board = await roomManager.createBoardForUser(user.id, rawTitle);
+    res.status(201).json({ board });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to create workspace' });
+  }
+});
+
+app.patch('/api/boards/:roomId', async (req, res) => {
+  const user = await requireAuthUser(req, res);
+  if (!user) return;
+  const parsed = boardTitleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid title' });
+    return;
+  }
+  try {
+    const board = await roomManager.renameBoardById(req.params.roomId, user.id, parsed.data.title);
+    if (!board) {
+      res.status(403).json({ error: 'Only the workspace owner can rename this board' });
+      return;
+    }
+    io.to(req.params.roomId).emit('board_renamed', { title: board.title });
+    res.json({ board });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to rename workspace' });
+  }
+});
+
+app.delete('/api/boards/:roomId', async (req, res) => {
+  const user = await requireAuthUser(req, res);
+  if (!user) return;
+  try {
+    const deleted = await roomManager.deleteBoardForUser(req.params.roomId, user.id);
+    if (!deleted) {
+      res.status(404).json({ error: 'Workspace not found or access denied' });
+      return;
+    }
+    res.json({ deleted: true, boardId: req.params.roomId });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to delete workspace' });
+  }
+});
+
+// Health check endpoint (includes MongoDB connection state)
 app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'CollabSpace Real-Time Server', time: new Date().toISOString() });
+  res.json({
+    status: 'ok',
+    service: 'CollabSpace Real-Time Server',
+    database: getDatabaseStatus(),
+    time: new Date().toISOString(),
+  });
 });
 
 // REST endpoint to get room state snapshot
-app.get('/api/rooms/:roomId', (req, res) => {
-  const room = roomManager.getOrCreateRoom(req.params.roomId);
+app.get('/api/rooms/:roomId', async (req, res) => {
+  const room = await roomManager.loadOrCreateRoom(req.params.roomId);
   res.json({
     roomId: room.roomId,
+    title: room.title,
     activeUserCount: Object.keys(room.users).length,
     objectCount: Object.keys(room.objects).length,
     seqId: room.seqId,
@@ -122,6 +199,7 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     methods: ['GET', 'POST'],
     credentials: true,
   },
+  maxHttpBufferSize: 5 * 1024 * 1024, // 5 MB headroom for diagram objects & images
   pingInterval: 10000,
   pingTimeout: 5000,
 });
@@ -137,10 +215,10 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     return true;
   };
 
-  // Join Room
-  socket.on('join_room', ({ roomId, nickname, color, authToken, guestStartedAt }) => {
+  // Join Room (hydrates from MongoDB if needed)
+  socket.on('join_room', async ({ roomId, nickname, color, authToken, guestStartedAt }) => {
     socket.join(roomId);
-    const { room, user } = roomManager.joinUser(
+    const { room, user } = await roomManager.joinUser(
       roomId,
       socket.id,
       nickname,
@@ -148,6 +226,11 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
       authToken,
       guestStartedAt
     );
+
+    if (!socket.connected) {
+      roomManager.removeUser(socket.id);
+      return;
+    }
 
     // Send complete current room state to joining client
     socket.emit('room_init', {
@@ -159,9 +242,18 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     socket.to(roomId).emit('user_joined', user);
   });
 
-  // Authenticate existing live socket (unlocks after login)
+  // Authenticate existing live socket (unlocks after login and claims orphan board)
   socket.on('authenticate', ({ authToken, nickname }) => {
     roomManager.authenticateSocket(socket.id, authToken, nickname);
+  });
+
+  // Rename Board Title (persists to MongoDB + syncs across live collaborators)
+  socket.on('board_rename', ({ title }) => {
+    if (!guardEditPermission()) return;
+    const result = roomManager.renameBoardBySocket(socket.id, title);
+    if (result) {
+      socket.to(result.roomId).emit('board_renamed', { title: result.title });
+    }
   });
 
   // Cursor Move (High-frequency, broadcasted in world coordinates)
@@ -277,10 +369,7 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
   socket.on('disconnect', () => {
     const result = roomManager.removeUser(socket.id);
     if (result) {
-      // Notify room about user leaving
       socket.to(result.roomId).emit('user_left', { socketId: socket.id });
-
-      // Unlock any objects left locked by this user
       for (const objectId of result.releasedLocks) {
         socket.to(result.roomId).emit('object_unlocked', { objectId });
       }
@@ -305,7 +394,14 @@ if (staticPath) {
   });
 }
 
-httpServer.listen(PORT, () => {
-  console.log(`🚀 CollabSpace Real-Time Server running on port ${PORT}`);
-  console.log(`📡 WebSocket endpoint ready for rooms`);
-});
+async function startServer() {
+  await connectDatabase();
+  await authService.init();
+
+  httpServer.listen(PORT, () => {
+    console.log(`🚀 CollabSpace Real-Time Server running on port ${PORT}`);
+    console.log(`📡 WebSocket endpoint ready for rooms`);
+  });
+}
+
+void startServer();

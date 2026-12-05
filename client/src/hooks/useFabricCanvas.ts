@@ -41,6 +41,60 @@ import { createDrawioShape, type DrawioShapeId } from '../utils/shapeLibrary';
 // Initialize Rough.js hand-drawn sketch renderers
 initRoughPatch();
 
+/**
+ * Downscales large uploaded raster images (> 150 KB) before saving to DB & syncing over Socket.IO.
+ */
+async function compressImageDataUrl(dataUrl: string): Promise<string> {
+  if (
+    !dataUrl.startsWith('data:image/') ||
+    dataUrl.startsWith('data:image/svg+xml') ||
+    dataUrl.length < 150_000
+  ) {
+    return dataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 1280;
+        let targetW = img.naturalWidth || img.width;
+        let targetH = img.naturalHeight || img.height;
+        if (!targetW || !targetH) {
+          resolve(dataUrl);
+          return;
+        }
+        if (targetW > maxSide || targetH > maxSide) {
+          const ratio = Math.min(maxSide / targetW, maxSide / targetH);
+          targetW = Math.round(targetW * ratio);
+          targetH = Math.round(targetH * ratio);
+        }
+
+        const offscreen = document.createElement('canvas');
+        offscreen.width = targetW;
+        offscreen.height = targetH;
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const webpUrl = offscreen.toDataURL('image/webp', 0.84);
+        const compressed = webpUrl.startsWith('data:image/webp')
+          ? webpUrl
+          : offscreen.toDataURL('image/jpeg', 0.84);
+
+        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 const CUSTOM_SERIALIZE_PROPS = [
   'id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth',
   'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
@@ -137,6 +191,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   const isEditLockedRef = useRef(isEditLocked);
   isEditLockedRef.current = isEditLocked;
+  const boardIdRef = useRef(boardId);
+  boardIdRef.current = boardId;
+  const prevBoardIdRef = useRef(boardId);
 
   const blockIfLocked = useCallback(
     (openModal = true): boolean => {
@@ -245,8 +302,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       // Auto-save board state to browser LocalStorage so designs survive tab close / refresh
       try {
-        localStorage.setItem(`collabspace_board_${boardId}`, json);
-        localStorage.setItem('collabspace_last_board_id', boardId);
+        const activeBoardId = boardIdRef.current;
+        localStorage.setItem(`collabspace_board_${activeBoardId}`, json);
+        localStorage.setItem('collabspace_last_board_id', activeBoardId);
       } catch {
         // Ignore storage quota errors
       }
@@ -272,13 +330,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       );
       setHasObjects(canvasRef.current.getObjects().length > 0);
       try {
-        localStorage.setItem(`collabspace_board_${boardId}`, targetState);
+        localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
       } catch {
         // Ignore storage quota errors
       }
     }
     isUndoRedoActionRef.current = false;
-  }, [boardId, setUndoRedoState, setHasObjects]);
+  }, [setUndoRedoState, setHasObjects, blockIfLocked]);
 
   // Redo function
   const redo = useCallback(async () => {
@@ -297,22 +355,47 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       );
       setHasObjects(canvasRef.current.getObjects().length > 0);
       try {
-        localStorage.setItem(`collabspace_board_${boardId}`, targetState);
+        localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
       } catch {
         // Ignore storage quota errors
       }
     }
     isUndoRedoActionRef.current = false;
-  }, [boardId, setUndoRedoState, setHasObjects]);
+  }, [setUndoRedoState, setHasObjects, blockIfLocked]);
 
-  // Connect Socket.IO on mount
+  // Connect Socket.IO on mount and reset canvas cleanly when switching workspaces
   useEffect(() => {
+    if (prevBoardIdRef.current !== boardId) {
+      prevBoardIdRef.current = boardId;
+      const canvas = canvasRef.current;
+      if (canvas) {
+        isRemoteMutationRef.current = true;
+        clearGuidelines(canvas);
+        clearAnchorPoints(canvas);
+        canvas.discardActiveObject();
+        const existing = canvas.getObjects();
+        if (existing.length > 0) {
+          canvas.remove(...existing);
+        }
+        canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+        setCanvasVpt([1, 0, 0, 1, 0, 0]);
+        setZoom(1);
+        canvas.requestRenderAll();
+        isRemoteMutationRef.current = false;
+      }
+      historyRef.current = [];
+      historyIndexRef.current = -1;
+      setUndoRedoState(false, false);
+      setHasObjects(false);
+      setSelectedObject(null);
+    }
+
     socketService.connect(boardId, nickname, userColor);
 
     return () => {
       socketService.disconnect();
     };
-  }, [boardId, nickname, userColor]);
+  }, [boardId, nickname, userColor, setUndoRedoState, setHasObjects, setSelectedObject, setZoom]);
 
   // Initialize Canvas
   useEffect(() => {
@@ -1166,10 +1249,18 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     };
 
     socketService.onRoomInitialized = async (objects) => {
+      const currentObjects = canvas.getObjects();
+      if (currentObjects.length > 0) {
+        isRemoteMutationRef.current = true;
+        canvas.discardActiveObject();
+        canvas.remove(...currentObjects);
+        isRemoteMutationRef.current = false;
+      }
+
       if (!objects || Object.keys(objects).length === 0) {
-        // Auto-restore saved design from browser LocalStorage if room is newly initialized
+        // Auto-restore saved design from browser LocalStorage if room has no DB objects yet
         try {
-          const cachedJson = localStorage.getItem(`collabspace_board_${boardId}`);
+          const cachedJson = localStorage.getItem(`collabspace_board_${boardIdRef.current}`);
           if (cachedJson) {
             const parsed = JSON.parse(cachedJson);
             if (parsed.objects && parsed.objects.length > 0) {
@@ -1178,20 +1269,28 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
                 if ((item as any).isConnector) {
                   attachArrowHead(item as Line);
                 }
+                if (isEditLockedRef.current) {
+                  (item as FabricObject).set({ selectable: false, evented: false });
+                }
                 canvas.add(item as FabricObject);
                 socketService.emitObjectAdded(
                   (item as any).toObject(CUSTOM_SERIALIZE_PROPS)
                 );
               });
               canvas.requestRenderAll();
-              setHasObjects(canvas.getObjects().length > 0);
             }
           }
         } catch {
           // Ignore parse errors on corrupted cache
         }
+        const initialJson = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
+        historyRef.current = [initialJson];
+        historyIndexRef.current = 0;
+        setUndoRedoState(false, false);
+        setHasObjects(canvas.getObjects().length > 0);
         return;
       }
+
       isRemoteMutationRef.current = true;
       const list = Object.values(objects);
       const enlivened = await util.enlivenObjects(list);
@@ -1206,6 +1305,11 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       });
       canvas.requestRenderAll();
       isRemoteMutationRef.current = false;
+
+      const hydratedJson = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
+      historyRef.current = [hydratedJson];
+      historyIndexRef.current = 0;
+      setUndoRedoState(false, false);
       setHasObjects(canvas.getObjects().length > 0);
     };
 
@@ -1924,16 +2028,24 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setActiveTool('select');
   }, [selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
+  const syncAddedObjects = useCallback((objects: FabricObject[]) => {
+    if (!canvasRef.current || objects.length === 0) return;
+    setHasObjects(canvasRef.current.getObjects().length > 0);
+    saveHistory();
+    objects.forEach((obj) => {
+      socketService.emitObjectAdded((obj as any).toObject(CUSTOM_SERIALIZE_PROPS));
+    });
+  }, [saveHistory, setHasObjects]);
+
   // Pre-built Starter Templates Injection
   const applyTemplate = useCallback((templateId: TemplateId) => {
     if (blockIfLocked()) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    injectTemplate(canvas, templateId);
-    setHasObjects(canvas.getObjects().length > 0);
+    const created = injectTemplate(canvas, templateId);
     setActiveTool('select');
-    saveHistory();
-  }, [saveHistory, setHasObjects, setActiveTool]);
+    syncAddedObjects(created);
+  }, [syncAddedObjects, setActiveTool, blockIfLocked]);
 
   // One-click Tidy Up & Auto-alignment
   const tidyUp = useCallback(() => {
@@ -2472,7 +2584,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const targetY = y !== undefined ? y : center.y;
 
     try {
-      const img = await FabricImage.fromURL(dataUrl, { crossOrigin: 'anonymous' });
+      const optimizedUrl = await compressImageDataUrl(dataUrl);
+      const img = await FabricImage.fromURL(optimizedUrl, { crossOrigin: 'anonymous' });
       if (!img) return;
 
       const maxW = 550;
@@ -2612,5 +2725,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     copyCanvasToClipboard,
     tidyUp,
     applyTemplate,
+    syncAddedObjects,
   };
 }

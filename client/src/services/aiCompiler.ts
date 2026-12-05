@@ -1,4 +1,4 @@
-import { Canvas, Rect, Polygon, Textbox, Line, Group } from 'fabric';
+import { Canvas, Rect, Polygon, Textbox, Line, Group, type FabricObject } from 'fabric';
 import { nanoid } from 'nanoid';
 
 interface NodeSpec {
@@ -75,7 +75,7 @@ export function parsePromptToTopology(prompt: string): DiagramTopology {
   };
 }
 
-export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopology) {
+export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopology): FabricObject[] {
   const zoom = canvas.getZoom();
   const vpt = canvas.viewportTransform;
   const centerX = (-vpt[4] + canvas.getWidth() / 2) / zoom;
@@ -87,6 +87,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
   const startX = centerX - ((topology.nodes.length - 1) * spacingX) / 2;
 
   const nodeMap = new Map<string, { x: number; y: number }>();
+  const createdObjects: FabricObject[] = [];
 
   // 1. Create nodes in horizontal rank layout
   topology.nodes.forEach((nodeSpec, i) => {
@@ -148,6 +149,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
     } as any);
 
     canvas.add(group);
+    createdObjects.push(group);
   });
 
   // 2. Create connecting lines between nodes
@@ -164,7 +166,9 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
     } as any);
 
     canvas.add(line);
+    createdObjects.push(line);
   });
 
   canvas.requestRenderAll();
+  return createdObjects;
 }

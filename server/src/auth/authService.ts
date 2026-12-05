@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { nanoid } from 'nanoid';
+import { isDatabaseConnected } from '../db/connection.js';
+import { UserModel } from '../db/models.js';
 
 export interface AuthUserRecord {
   id: string;
@@ -44,7 +46,9 @@ function signToken(payload: { userId: string; email: string; name: string; exp: 
   return `${encoded}.${sig}`;
 }
 
-export function verifyAuthToken(token?: string | null): { userId: string; email: string; name: string } | null {
+export function verifyAuthToken(
+  token?: string | null
+): { userId: string; email: string; name: string } | null {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -73,20 +77,24 @@ class AuthService {
 
   constructor() {
     this.loadFromDisk();
-    this.ensureDemoUser();
+    this.ensureDemoUserInMemory();
   }
 
   private loadFromDisk() {
-    try {
-      if (fs.existsSync(USERS_FILE)) {
-        const raw = fs.readFileSync(USERS_FILE, 'utf8');
-        const list: AuthUserRecord[] = JSON.parse(raw);
-        for (const u of list) {
-          this.usersByEmail.set(u.email.toLowerCase(), u);
+    const candidates = [USERS_FILE, path.resolve(process.cwd(), 'server/.data/users.json')];
+    for (const filePath of candidates) {
+      try {
+        if (fs.existsSync(filePath)) {
+          const raw = fs.readFileSync(filePath, 'utf8');
+          const list: AuthUserRecord[] = JSON.parse(raw);
+          for (const u of list) {
+            this.usersByEmail.set(u.email.toLowerCase(), u);
+          }
+          break;
         }
+      } catch {
+        // Fall back safely if disk is unreadable
       }
-    } catch {
-      // Fall back safely to in-memory storage if disk is read-only
     }
   }
 
@@ -101,11 +109,11 @@ class AuthService {
         'utf8'
       );
     } catch {
-      // Ignore write failures in ephemeral/read-only containers
+      // Ignore write failures in read-only containers
     }
   }
 
-  private ensureDemoUser() {
+  private ensureDemoUserInMemory() {
     const demoEmail = 'demo@collabspace.app';
     if (!this.usersByEmail.has(demoEmail)) {
       this.usersByEmail.set(demoEmail, {
@@ -119,59 +127,158 @@ class AuthService {
     }
   }
 
-  private toPublic(u: AuthUserRecord): PublicUser {
-    return { id: u.id, name: u.name, email: u.email, createdAt: u.createdAt };
+  /**
+   * Syncs local/demo users into MongoDB when database connection is ready.
+   */
+  public async init(): Promise<void> {
+    if (!isDatabaseConnected()) return;
+
+    try {
+      for (const localUser of this.usersByEmail.values()) {
+        await UserModel.updateOne(
+          { email: localUser.email.toLowerCase() },
+          {
+            $setOnInsert: {
+              userId: localUser.id,
+              name: localUser.name,
+              email: localUser.email.toLowerCase(),
+              passwordHash: localUser.passwordHash,
+              createdAt: localUser.createdAt,
+            },
+          },
+          { upsert: true }
+        );
+      }
+    } catch (err) {
+      console.error('[Auth] Failed seeding users to MongoDB:', err);
+    }
   }
 
-  public register(name: string, email: string, password: string): { token: string; user: PublicUser } {
+  private toPublic(u: { id?: string; userId?: string; name: string; email: string; createdAt: number }): PublicUser {
+    return {
+      id: u.userId || u.id || '',
+      name: u.name,
+      email: u.email,
+      createdAt: u.createdAt,
+    };
+  }
+
+  private issueToken(id: string, email: string, name: string): string {
+    return signToken({
+      userId: id,
+      email,
+      name,
+      exp: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
+    });
+  }
+
+  public async register(
+    name: string,
+    email: string,
+    password: string
+  ): Promise<{ token: string; user: PublicUser }> {
     const normalizedEmail = email.trim().toLowerCase();
+    const trimmedName = name.trim();
+    const createdAt = Date.now();
+    const passwordHash = hashPassword(password);
+    const userId = nanoid(10);
+
+    if (isDatabaseConnected()) {
+      const existing = await UserModel.findOne({ email: normalizedEmail }).lean();
+      if (existing) {
+        throw new Error('An account with this email already exists.');
+      }
+
+      try {
+        await UserModel.create({
+          userId,
+          name: trimmedName,
+          email: normalizedEmail,
+          passwordHash,
+          createdAt,
+        });
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          throw new Error('An account with this email already exists.');
+        }
+        throw err;
+      }
+
+      const publicUser: PublicUser = {
+        id: userId,
+        name: trimmedName,
+        email: normalizedEmail,
+        createdAt,
+      };
+      return {
+        token: this.issueToken(userId, normalizedEmail, trimmedName),
+        user: publicUser,
+      };
+    }
+
+    // Fallback in-memory + JSON persistence when DB is not connected
     if (this.usersByEmail.has(normalizedEmail)) {
       throw new Error('An account with this email already exists.');
     }
 
     const record: AuthUserRecord = {
-      id: nanoid(10),
-      name: name.trim(),
+      id: userId,
+      name: trimmedName,
       email: normalizedEmail,
-      passwordHash: hashPassword(password),
-      createdAt: Date.now(),
+      passwordHash,
+      createdAt,
     };
     this.usersByEmail.set(normalizedEmail, record);
     this.saveToDisk();
 
-    const token = signToken({
-      userId: record.id,
-      email: record.email,
-      name: record.name,
-      exp: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
-    });
-
-    return { token, user: this.toPublic(record) };
+    return {
+      token: this.issueToken(record.id, record.email, record.name),
+      user: this.toPublic(record),
+    };
   }
 
-  public login(email: string, password: string): { token: string; user: PublicUser } {
+  public async login(email: string, password: string): Promise<{ token: string; user: PublicUser }> {
     const normalizedEmail = email.trim().toLowerCase();
+
+    if (isDatabaseConnected()) {
+      const doc = await UserModel.findOne({ email: normalizedEmail }).lean();
+      if (!doc || !verifyPassword(password, doc.passwordHash)) {
+        throw new Error('Invalid email or password.');
+      }
+      const user = this.toPublic(doc);
+      return {
+        token: this.issueToken(user.id, user.email, user.name),
+        user,
+      };
+    }
+
     const record = this.usersByEmail.get(normalizedEmail);
     if (!record || !verifyPassword(password, record.passwordHash)) {
       throw new Error('Invalid email or password.');
     }
 
-    const token = signToken({
-      userId: record.id,
-      email: record.email,
-      name: record.name,
-      exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
-    });
-
-    return { token, user: this.toPublic(record) };
+    return {
+      token: this.issueToken(record.id, record.email, record.name),
+      user: this.toPublic(record),
+    };
   }
 
-  public getUserFromToken(token?: string | null): PublicUser | null {
+  public async getUserFromToken(token?: string | null): Promise<PublicUser | null> {
     const payload = verifyAuthToken(token);
     if (!payload) return null;
+
+    if (isDatabaseConnected()) {
+      try {
+        const doc = await UserModel.findOne({ email: payload.email.toLowerCase() }).lean();
+        if (doc) return this.toPublic(doc);
+      } catch {
+        // Fall through to verified token claims
+      }
+    }
+
     const existing = this.usersByEmail.get(payload.email.toLowerCase());
     if (existing) return this.toPublic(existing);
-    // Token still cryptographically valid even across fresh server instances
+
     return {
       id: payload.userId,
       name: payload.name,

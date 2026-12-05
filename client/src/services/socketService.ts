@@ -14,6 +14,7 @@ class SocketService {
   public onRemoteObjectRemoved?: (id: string) => void;
   public onRemoteCanvasCleared?: () => void;
   public onRoomInitialized?: (objects: Record<string, any>) => void;
+  public onBoardRenamed?: (title: string) => void;
   public onLaserPointer?: (data: { socketId: string; x: number; y: number; color: string }) => void;
   public onUserViewport?: (data: { socketId: string; sceneCenterX: number; sceneCenterY: number; zoom: number }) => void;
 
@@ -57,16 +58,23 @@ class SocketService {
       store.setMySocketId(null);
     });
 
-    // Room Initialization: receive current active members and objects
+    // Room Initialization: receive current active members, title, and objects
     this.socket.on('room_init', (data: { room: any; yourSocketId: string }) => {
-      store.setCollaborators(data.room.users);
-      if (data.room.locks) {
-        for (const lock of Object.values(data.room.locks) as any[]) {
-          store.setRemoteLock(lock);
-        }
+      store.setCollaborators(data.room.users || {});
+      store.setRemoteLocks(data.room.locks || {});
+      if (typeof data.room.title === 'string' && data.room.title.trim()) {
+        store.setBoardTitle(data.room.title);
       }
       if (this.onRoomInitialized && data.room.objects) {
         this.onRoomInitialized(data.room.objects);
+      }
+    });
+
+    // Synced Board Title updates
+    this.socket.on('board_renamed', ({ title }: { title: string }) => {
+      store.setBoardTitle(title);
+      if (this.onBoardRenamed) {
+        this.onBoardRenamed(title);
       }
     });
 
@@ -155,6 +163,10 @@ class SocketService {
 
   public authenticate(authToken: string, nickname?: string) {
     this.socket?.emit('authenticate', { authToken, nickname });
+  }
+
+  public emitBoardRename(title: string) {
+    this.socket?.emit('board_rename', { title });
   }
 
   public emitCursorMove(x: number, y: number) {

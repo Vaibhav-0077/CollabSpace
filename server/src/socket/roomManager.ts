@@ -1,7 +1,17 @@
-import { RoomState, UserPresence, EphemeralLock, CanvasObjectData } from '../types.js';
+import { nanoid } from 'nanoid';
+import {
+  RoomState,
+  UserPresence,
+  EphemeralLock,
+  CanvasObjectData,
+  WorkspaceSummary,
+} from '../types.js';
 import { verifyAuthToken } from '../auth/authService.js';
+import { isDatabaseConnected } from '../db/connection.js';
+import { BoardModel, BoardObjectModel } from '../db/models.js';
 
 export const FREE_MEETING_LIMIT_MS = 60 * 60 * 1000; // 1 hour (3,600,000 ms)
+const DEFAULT_BOARD_TITLE = 'Architecture Ideation';
 
 interface SocketSession {
   isAuthenticated: boolean;
@@ -11,36 +21,200 @@ interface SocketSession {
 
 class RoomManager {
   private rooms: Map<string, RoomState> = new Map();
+  private pendingLoads: Map<string, Promise<RoomState>> = new Map();
   // Map of socketId -> roomId
   private socketToRoom: Map<string, string> = new Map();
   // Map of socketId -> auth & timer session
   private socketSessions: Map<string, SocketSession> = new Map();
 
+  private createBlankRoom(roomId: string, ownerId: string | null = null, title = DEFAULT_BOARD_TITLE): RoomState {
+    return {
+      roomId,
+      title,
+      ownerId,
+      users: {},
+      locks: {},
+      objects: {},
+      seqId: 0,
+    };
+  }
+
   public getOrCreateRoom(roomId: string): RoomState {
     let room = this.rooms.get(roomId);
     if (!room) {
-      room = {
-        roomId,
-        users: {},
-        locks: {},
-        objects: {},
-        seqId: 0,
-      };
+      room = this.createBlankRoom(roomId);
       this.rooms.set(roomId, room);
     }
     return room;
   }
 
-  public joinUser(
+  public async loadOrCreateRoom(roomId: string, ownerId: string | null = null): Promise<RoomState> {
+    const cached = this.rooms.get(roomId);
+    if (cached) {
+      if (!cached.ownerId && ownerId) {
+        cached.ownerId = ownerId;
+        void this.persistBoardMeta(cached, ownerId);
+      }
+      return cached;
+    }
+
+    const existingPromise = this.pendingLoads.get(roomId);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const loadPromise = (async () => {
+      if (isDatabaseConnected()) {
+        try {
+          const [boardDoc, objectDocs] = await Promise.all([
+            BoardModel.findOne({ boardId: roomId }).lean(),
+            BoardObjectModel.find({ boardId: roomId }).lean(),
+          ]);
+
+          if (boardDoc || objectDocs.length > 0) {
+            const objects: Record<string, CanvasObjectData> = {};
+            for (const doc of objectDocs) {
+              if (doc.data && doc.objectId) {
+                objects[doc.objectId] = doc.data as CanvasObjectData;
+              }
+            }
+
+            const hydrated: RoomState = {
+              roomId,
+              title: boardDoc?.title || DEFAULT_BOARD_TITLE,
+              ownerId: boardDoc?.ownerId ?? ownerId,
+              users: {},
+              locks: {},
+              objects,
+              seqId: boardDoc?.seqId || objectDocs.length,
+            };
+
+            this.rooms.set(roomId, hydrated);
+
+            // Claim orphan board if first owner logs in
+            if (boardDoc && !boardDoc.ownerId && ownerId) {
+              void this.persistBoardMeta(hydrated, ownerId);
+            } else if (ownerId) {
+              void BoardModel.updateOne(
+                { boardId: roomId },
+                { $addToSet: { collaboratorIds: ownerId } }
+              ).catch(() => {});
+            }
+
+            return hydrated;
+          }
+        } catch (err) {
+          console.error(`[RoomManager] Failed loading room ${roomId} from MongoDB:`, err);
+        }
+      }
+
+      const fresh = this.createBlankRoom(roomId, ownerId);
+      this.rooms.set(roomId, fresh);
+      return fresh;
+    })();
+
+    this.pendingLoads.set(roomId, loadPromise);
+    try {
+      return await loadPromise;
+    } finally {
+      this.pendingLoads.delete(roomId);
+    }
+  }
+
+  private async persistBoardMeta(room: RoomState, collaboratorId?: string): Promise<void> {
+    if (!isDatabaseConnected()) return;
+
+    const now = Date.now();
+    const update: Record<string, any> = {
+      $set: {
+        title: room.title || DEFAULT_BOARD_TITLE,
+        ownerId: room.ownerId ?? null,
+        seqId: room.seqId,
+        objectCount: Object.keys(room.objects).length,
+        updatedAt: now,
+      },
+      $setOnInsert: {
+        boardId: room.roomId,
+        createdAt: now,
+      },
+    };
+
+    if (collaboratorId) {
+      update.$addToSet = { collaboratorIds: collaboratorId };
+    }
+
+    try {
+      await BoardModel.updateOne({ boardId: room.roomId }, update, { upsert: true });
+    } catch (err) {
+      console.error(`[RoomManager] Failed persisting board metadata (${room.roomId}):`, err);
+    }
+  }
+
+  private async persistObjectUpsert(
+    room: RoomState,
+    objectData: CanvasObjectData,
+    collaboratorId?: string
+  ): Promise<void> {
+    if (!isDatabaseConnected()) return;
+    try {
+      await BoardObjectModel.updateOne(
+        { boardId: room.roomId, objectId: objectData.id },
+        {
+          $set: {
+            boardId: room.roomId,
+            objectId: objectData.id,
+            data: objectData,
+            updatedAt: Date.now(),
+          },
+        },
+        { upsert: true }
+      );
+      await this.persistBoardMeta(room, collaboratorId);
+    } catch (err) {
+      console.error(`[RoomManager] Failed persisting object ${objectData.id}:`, err);
+    }
+  }
+
+  private async persistAllObjects(room: RoomState, collaboratorId?: string): Promise<void> {
+    if (!isDatabaseConnected()) return;
+    const entries = Object.values(room.objects);
+    try {
+      if (entries.length > 0) {
+        const now = Date.now();
+        await BoardObjectModel.bulkWrite(
+          entries.map((obj) => ({
+            updateOne: {
+              filter: { boardId: room.roomId, objectId: obj.id },
+              update: {
+                $set: {
+                  boardId: room.roomId,
+                  objectId: obj.id,
+                  data: obj,
+                  updatedAt: now,
+                },
+              },
+              upsert: true,
+            },
+          }))
+        );
+      }
+      await this.persistBoardMeta(room, collaboratorId);
+    } catch (err) {
+      console.error(`[RoomManager] Failed syncing board snapshot (${room.roomId}):`, err);
+    }
+  }
+
+  public async joinUser(
     roomId: string,
     socketId: string,
     nickname: string,
     color: string,
     authToken?: string,
     guestStartedAt?: number
-  ): { room: RoomState; user: UserPresence } {
-    const room = this.getOrCreateRoom(roomId);
+  ): Promise<{ room: RoomState; user: UserPresence }> {
     const verified = verifyAuthToken(authToken);
+    const room = await this.loadOrCreateRoom(roomId, verified?.userId ?? null);
+
     const validStart =
       typeof guestStartedAt === 'number' && guestStartedAt > 0 && guestStartedAt <= Date.now()
         ? guestStartedAt
@@ -70,6 +244,7 @@ class RoomManager {
   public authenticateSocket(socketId: string, authToken: string, nickname?: string): boolean {
     const verified = verifyAuthToken(authToken);
     if (!verified) return false;
+
     const session = this.socketSessions.get(socketId);
     if (session) {
       session.isAuthenticated = true;
@@ -81,11 +256,20 @@ class RoomManager {
         guestStartedAt: Date.now(),
       });
     }
+
     const roomId = this.socketToRoom.get(socketId);
     if (roomId) {
       const room = this.rooms.get(roomId);
-      if (room?.users[socketId]) {
-        room.users[socketId].nickname = nickname || verified.name;
+      if (room) {
+        if (room.users[socketId]) {
+          room.users[socketId].nickname = nickname || verified.name;
+        }
+        if (!room.ownerId) {
+          room.ownerId = verified.userId;
+        }
+        if (Object.keys(room.objects).length > 0) {
+          void this.persistAllObjects(room, verified.userId);
+        }
       }
     }
     return true;
@@ -118,9 +302,12 @@ class RoomManager {
       }
     }
 
-    // Clean up empty rooms after 1 hour if needed, or keep in memory
     if (Object.keys(room.users).length === 0) {
       room.locks = {};
+      // Evict persisted empty-user rooms from RAM when DB is available so RAM stays bounded
+      if (isDatabaseConnected() && Object.keys(room.objects).length === 0) {
+        this.rooms.delete(roomId);
+      }
     }
 
     return { roomId, releasedLocks };
@@ -153,7 +340,6 @@ class RoomManager {
     const existingLock = room.locks[objectId];
     const now = Date.now();
 
-    // Check if existing lock is active and owned by someone else
     if (existingLock && existingLock.expiresAt > now && existingLock.socketId !== socketId) {
       return { success: false };
     }
@@ -198,6 +384,13 @@ class RoomManager {
 
     room.seqId += 1;
     room.objects[objectData.id] = objectData;
+
+    const userId = this.socketSessions.get(socketId)?.userId;
+    if (!room.ownerId && userId) {
+      room.ownerId = userId;
+    }
+    void this.persistObjectUpsert(room, objectData, userId);
+
     return { roomId, seqId: room.seqId };
   }
 
@@ -211,6 +404,14 @@ class RoomManager {
     room.seqId += 1;
     delete room.objects[objectId];
     delete room.locks[objectId];
+
+    const userId = this.socketSessions.get(socketId)?.userId;
+    if (isDatabaseConnected()) {
+      void BoardObjectModel.deleteOne({ boardId: roomId, objectId })
+        .then(() => this.persistBoardMeta(room, userId))
+        .catch((err) => console.error(`[RoomManager] Failed deleting object ${objectId}:`, err));
+    }
+
     return { roomId, seqId: room.seqId };
   }
 
@@ -224,7 +425,189 @@ class RoomManager {
     room.seqId += 1;
     room.objects = {};
     room.locks = {};
+
+    const userId = this.socketSessions.get(socketId)?.userId;
+    if (isDatabaseConnected()) {
+      void BoardObjectModel.deleteMany({ boardId: roomId })
+        .then(() => this.persistBoardMeta(room, userId))
+        .catch((err) => console.error(`[RoomManager] Failed clearing board ${roomId}:`, err));
+    }
+
     return { roomId };
+  }
+
+  public renameBoardBySocket(socketId: string, rawTitle: string): { roomId: string; title: string } | null {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId) return null;
+
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const cleanTitle = rawTitle.trim().slice(0, 80) || DEFAULT_BOARD_TITLE;
+    room.title = cleanTitle;
+
+    const userId = this.socketSessions.get(socketId)?.userId;
+    if (!room.ownerId && userId) {
+      room.ownerId = userId;
+    }
+    void this.persistBoardMeta(room, userId);
+
+    return { roomId, title: cleanTitle };
+  }
+
+  public async listBoardsForUser(userId: string): Promise<WorkspaceSummary[]> {
+    if (isDatabaseConnected()) {
+      const docs = await BoardModel.find({
+        $or: [{ ownerId: userId }, { collaboratorIds: userId }],
+      })
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .lean();
+
+      return docs.map((d) => ({
+        boardId: d.boardId,
+        title: d.title || DEFAULT_BOARD_TITLE,
+        objectCount: d.objectCount || 0,
+        isOwner: d.ownerId === userId,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+      }));
+    }
+
+    const now = Date.now();
+    return Array.from(this.rooms.values())
+      .filter((r) => r.ownerId === userId)
+      .map((r) => ({
+        boardId: r.roomId,
+        title: r.title || DEFAULT_BOARD_TITLE,
+        objectCount: Object.keys(r.objects).length,
+        isOwner: true,
+        createdAt: now,
+        updatedAt: now,
+      }));
+  }
+
+  public async createBoardForUser(userId: string, title?: string): Promise<WorkspaceSummary> {
+    const boardId = nanoid(12);
+    const cleanTitle = title?.trim().slice(0, 80) || 'Untitled Diagram';
+    const room = this.createBlankRoom(boardId, userId, cleanTitle);
+    this.rooms.set(boardId, room);
+
+    const now = Date.now();
+    if (isDatabaseConnected()) {
+      await BoardModel.create({
+        boardId,
+        ownerId: userId,
+        collaboratorIds: [userId],
+        title: cleanTitle,
+        seqId: 0,
+        objectCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    return {
+      boardId,
+      title: cleanTitle,
+      objectCount: 0,
+      isOwner: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  public async renameBoardById(
+    boardId: string,
+    userId: string,
+    title: string
+  ): Promise<WorkspaceSummary | null> {
+    const cleanTitle = title.trim().slice(0, 80) || DEFAULT_BOARD_TITLE;
+    const cached = this.rooms.get(boardId);
+    if (cached) {
+      if (cached.ownerId && cached.ownerId !== userId) {
+        return null;
+      }
+      cached.title = cleanTitle;
+      if (!cached.ownerId) cached.ownerId = userId;
+    }
+
+    if (isDatabaseConnected()) {
+      const existing = await BoardModel.findOne({ boardId }).lean();
+      if (existing && existing.ownerId && existing.ownerId !== userId) {
+        return null;
+      }
+      const now = Date.now();
+      const updated = await BoardModel.findOneAndUpdate(
+        { boardId },
+        {
+          $set: {
+            title: cleanTitle,
+            ownerId: existing?.ownerId || userId,
+            updatedAt: now,
+          },
+          $setOnInsert: {
+            boardId,
+            seqId: 0,
+            objectCount: 0,
+            createdAt: now,
+          },
+          $addToSet: { collaboratorIds: userId },
+        },
+        { upsert: true, new: true }
+      ).lean();
+
+      return {
+        boardId,
+        title: updated.title,
+        objectCount: updated.objectCount || 0,
+        isOwner: updated.ownerId === userId,
+        createdAt: updated.createdAt,
+        updatedAt: updated.updatedAt,
+      };
+    }
+
+    if (!cached) return null;
+    const now = Date.now();
+    return {
+      boardId,
+      title: cached.title,
+      objectCount: Object.keys(cached.objects).length,
+      isOwner: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+  }
+
+  public async deleteBoardForUser(boardId: string, userId: string): Promise<boolean> {
+    if (isDatabaseConnected()) {
+      const existing = await BoardModel.findOne({ boardId }).lean();
+      if (!existing) {
+        // Not stored yet, clean RAM if owned
+        const cached = this.rooms.get(boardId);
+        if (cached && (!cached.ownerId || cached.ownerId === userId)) {
+          this.rooms.delete(boardId);
+          return true;
+        }
+        return false;
+      }
+      if (existing.ownerId && existing.ownerId !== userId) {
+        return false;
+      }
+      await Promise.all([
+        BoardModel.deleteOne({ boardId }),
+        BoardObjectModel.deleteMany({ boardId }),
+      ]);
+      this.rooms.delete(boardId);
+      return true;
+    }
+
+    const cached = this.rooms.get(boardId);
+    if (!cached || (cached.ownerId && cached.ownerId !== userId)) {
+      return false;
+    }
+    this.rooms.delete(boardId);
+    return true;
   }
 
   public getRoomIdForSocket(socketId: string): string | undefined {

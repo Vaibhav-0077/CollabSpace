@@ -55,6 +55,7 @@ interface CanvasStoreState {
   isExportModalOpen: boolean;
   isAIModalOpen: boolean;
   isTemplatesModalOpen: boolean;
+  isWorkspacesModalOpen: boolean;
   isShapesPanelOpen: boolean;
   selectedObject: SelectedObjectState | null;
 
@@ -86,6 +87,7 @@ interface CanvasStoreState {
   toggleRoughMode: () => void;
   setBoardTitle: (title: string) => void;
   setBoardId: (id: string) => void;
+  switchBoard: (id: string, title?: string) => void;
   setNickname: (name: string) => void;
   setUndoRedoState: (canUndo: boolean, canRedo: boolean) => void;
   toggleGrid: () => void;
@@ -94,6 +96,7 @@ interface CanvasStoreState {
   setIsExportModalOpen: (open: boolean) => void;
   setIsAIModalOpen: (open: boolean) => void;
   setIsTemplatesModalOpen: (open: boolean) => void;
+  setIsWorkspacesModalOpen: (open: boolean) => void;
   setIsShapesPanelOpen: (open: boolean) => void;
   toggleShapesPanel: () => void;
   setSelectedObject: (obj: SelectedObjectState | null) => void;
@@ -115,6 +118,7 @@ interface CanvasStoreState {
   removeCollaborator: (socketId: string) => void;
   updateCollaboratorCursor: (socketId: string, x: number, y: number) => void;
   setRemoteLock: (lock: RemoteLockInfo) => void;
+  setRemoteLocks: (locks: Record<string, RemoteLockInfo>) => void;
   removeRemoteLock: (objectId: string) => void;
   setFollowingSocketId: (id: string | null) => void;
 }
@@ -192,6 +196,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     isExportModalOpen: false,
     isAIModalOpen: false,
     isTemplatesModalOpen: false,
+    isWorkspacesModalOpen: false,
     isShapesPanelOpen: false,
     selectedObject: null,
 
@@ -237,6 +242,27 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     }),
     setBoardTitle: (boardTitle) => set({ boardTitle }),
     setBoardId: (boardId) => set({ boardId }),
+    switchBoard: (boardId, title) => {
+      try {
+        localStorage.setItem('collabspace_last_board_id', boardId);
+      } catch {
+        // Ignore storage errors
+      }
+      const targetPath = `/b/${boardId}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, '', targetPath);
+      }
+      set({
+        boardId,
+        boardTitle: title || 'Architecture Ideation',
+        authRoute: 'board',
+        collaborators: {},
+        remoteLocks: {},
+        followingSocketId: null,
+        selectedObject: null,
+        isWorkspacesModalOpen: false,
+      });
+    },
     setNickname: (nickname) => {
       localStorage.setItem('collabspace_nickname', nickname);
       set({ nickname });
@@ -248,6 +274,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     setIsExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
     setIsAIModalOpen: (isAIModalOpen) => set({ isAIModalOpen }),
     setIsTemplatesModalOpen: (isTemplatesModalOpen) => set({ isTemplatesModalOpen }),
+    setIsWorkspacesModalOpen: (isWorkspacesModalOpen) => set({ isWorkspacesModalOpen }),
     setIsShapesPanelOpen: (isShapesPanelOpen) => set({ isShapesPanelOpen }),
     toggleShapesPanel: () => set((state) => ({ isShapesPanelOpen: !state.isShapesPanelOpen })),
     setSelectedObject: (selectedObject) => set({ selectedObject }),
@@ -307,6 +334,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       set({
         authToken: null,
         authUser: null,
+        isWorkspacesModalOpen: false,
         remainingSeconds: rem,
         isEditLocked: locked,
         isMeetingLimitModalOpen: locked && get().authRoute === 'board',
@@ -382,6 +410,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     setRemoteLock: (lock) => set((state) => ({
       remoteLocks: { ...state.remoteLocks, [lock.objectId]: lock },
     })),
+    setRemoteLocks: (remoteLocks) => set({ remoteLocks }),
     removeRemoteLock: (objectId) => set((state) => {
       const updated = { ...state.remoteLocks };
       delete updated[objectId];

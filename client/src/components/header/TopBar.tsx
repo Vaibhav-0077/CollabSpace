@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Sparkles, 
   Share2, 
@@ -19,9 +19,11 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ExternalLink,
-  Grid
+  Grid,
+  FolderOpen
 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
+import { socketService } from '../../services/socketService';
 
 interface TopBarProps {
   onExportPNG: () => void;
@@ -98,8 +100,27 @@ export const TopBar: React.FC<TopBarProps> = ({
     navigateTo,
     remainingSeconds,
     isEditLocked,
-    setIsMeetingLimitModalOpen
+    setIsMeetingLimitModalOpen,
+    setIsWorkspacesModalOpen,
   } = useCanvasStore();
+
+  const renameTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (renameTimeoutRef.current !== null) {
+        window.clearTimeout(renameTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const commitBoardRename = (nextTitle: string) => {
+    if (renameTimeoutRef.current !== null) {
+      window.clearTimeout(renameTimeoutRef.current);
+      renameTimeoutRef.current = null;
+    }
+    socketService.emitBoardRename(nextTitle);
+  };
 
   const formatTimer = (totalSec: number) => {
     const mins = Math.floor(totalSec / 60);
@@ -124,13 +145,46 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="dock-divider" style={{ height: '16px' }} />
 
+        {authUser && (
+          <button
+            type="button"
+            className="dock-tool-btn topbar-icon-btn"
+            onClick={() => {
+              setOpenMenu(null);
+              setIsWorkspacesModalOpen(true);
+            }}
+            title="My Saved Workspaces (collabspaceDB)"
+            aria-label="My Saved Workspaces"
+          >
+            <FolderOpen size={15} />
+          </button>
+        )}
+
         <input
           type="text"
           className="board-title-input"
           value={boardTitle}
           readOnly={isEditLocked}
           onChange={(e) => {
-            if (!isEditLocked) setBoardTitle(e.target.value);
+            if (isEditLocked) return;
+            const nextTitle = e.target.value;
+            setBoardTitle(nextTitle);
+            if (renameTimeoutRef.current !== null) {
+              window.clearTimeout(renameTimeoutRef.current);
+            }
+            renameTimeoutRef.current = window.setTimeout(() => {
+              socketService.emitBoardRename(nextTitle);
+              renameTimeoutRef.current = null;
+            }, 500);
+          }}
+          onBlur={() => {
+            if (!isEditLocked) commitBoardRename(boardTitle);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !isEditLocked) {
+              commitBoardRename(boardTitle);
+              (e.currentTarget as HTMLInputElement).blur();
+            }
           }}
           title={isEditLocked ? 'Board title locked (Read-Only)' : 'Click to rename board'}
         />
@@ -278,6 +332,22 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </div>
 
                 <div className="export-menu-divider" />
+
+                <button
+                  type="button"
+                  className="export-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setIsWorkspacesModalOpen(true);
+                  }}
+                >
+                  <FolderOpen size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
+                  <div className="export-item-text">
+                    <span className="export-item-title">My Workspaces</span>
+                    <span className="export-item-desc">Open, create &amp; manage boards</span>
+                  </div>
+                </button>
 
                 <button
                   type="button"

@@ -16,7 +16,8 @@ import { QuickStartCard } from './components/modals/QuickStartCard';
 import { ShareModal } from './components/modals/ShareModal';
 import { AIPromptModal } from './components/modals/AIPromptModal';
 import { TemplatesModal } from './components/modals/TemplatesModal';
-import { MeetingLimitBanner, MeetingLimitModal } from './components/modals/MeetingLimitModal';
+import { WorkspacesModal } from './components/modals/WorkspacesModal';
+import { MeetingLimitModal, MeetingLimitBanner } from './components/modals/MeetingLimitModal';
 import { AuthPages } from './components/auth/AuthPages';
 import { parsePromptToTopology, compileAndInjectDiagram } from './services/aiCompiler';
 
@@ -66,6 +67,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
     addImageFromURL,
     tidyUp,
     applyTemplate,
+    syncAddedObjects,
   } = useFabricCanvas(containerRef);
 
   const handleGenerateAIDiagram = useCallback(
@@ -76,9 +78,10 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       }
       if (!canvasRef.current) return;
       const topology = parsePromptToTopology(prompt);
-      compileAndInjectDiagram(canvasRef.current, topology);
+      const created = compileAndInjectDiagram(canvasRef.current, topology);
+      syncAddedObjects(created);
     },
-    [canvasRef, isEditLocked, setIsMeetingLimitModalOpen]
+    [canvasRef, isEditLocked, setIsMeetingLimitModalOpen, syncAddedObjects]
   );
 
   // Dynamic grid style synchronized with viewport panning
@@ -195,6 +198,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       <ShareModal />
       <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
       <TemplatesModal onSelectTemplate={applyTemplate} />
+      <WorkspacesModal />
       <MeetingLimitModal />
     </main>
   );
