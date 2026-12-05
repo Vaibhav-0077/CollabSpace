@@ -24,6 +24,41 @@ function redactMongoUri(uri: string): string {
   return uri.replace(/:\/\/([^:]+):([^@]+)@/, '://$1:***@');
 }
 
+/**
+ * Encodes reserved URL characters (like '@', '#', ':', '/', '?') inside a MongoDB password
+ * so users can paste raw Atlas passwords into .env without breaking URI parsing.
+ */
+function normalizeMongoUri(rawUri: string): string {
+  const protoMatch = rawUri.match(/^(mongodb(?:\+srv)?:\/\/)(.*)$/i);
+  if (!protoMatch) return rawUri;
+
+  const [, protocol, rest] = protoMatch;
+  const slashIdx = rest.indexOf('/');
+  const queryIdx = rest.indexOf('?');
+  let authorityEnd = rest.length;
+  if (slashIdx !== -1) authorityEnd = Math.min(authorityEnd, slashIdx);
+  if (queryIdx !== -1) authorityEnd = Math.min(authorityEnd, queryIdx);
+
+  const authority = rest.slice(0, authorityEnd);
+  const suffix = rest.slice(authorityEnd);
+  const lastAt = authority.lastIndexOf('@');
+  if (lastAt === -1) return rawUri;
+
+  const userInfo = authority.slice(0, lastAt);
+  const hostPart = authority.slice(lastAt + 1);
+  const colonIdx = userInfo.indexOf(':');
+  if (colonIdx === -1) return rawUri;
+
+  const username = userInfo.slice(0, colonIdx);
+  const password = userInfo.slice(colonIdx + 1);
+
+  const safePassword = password
+    .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
+    .replace(/[@:/?#[\]\s]/g, (ch) => encodeURIComponent(ch));
+
+  return `${protocol}${username}:${safePassword}@${hostPart}${suffix}`;
+}
+
 export function isDatabaseConnected(): boolean {
   return mongoose.connection.readyState === 1;
 }
@@ -71,14 +106,15 @@ export async function connectDatabase(): Promise<boolean> {
       console.log(`[DB] Reconnected to MongoDB database "${DB_NAME}"`);
     });
 
-    await mongoose.connect(rawUri, {
+    const connectUri = normalizeMongoUri(rawUri);
+    await mongoose.connect(connectUri, {
       dbName: DB_NAME,
       serverSelectionTimeoutMS: 8000,
     });
 
     lastConnectionMessage = `Connected to MongoDB (${DB_NAME})`;
     console.log(
-      `🗄️  Connected to MongoDB "${DB_NAME}" (${redactMongoUri(rawUri)})`
+      `🗄️  Connected to MongoDB "${DB_NAME}" (${redactMongoUri(connectUri)})`
     );
     return true;
   } catch (err: any) {

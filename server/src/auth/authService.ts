@@ -81,7 +81,11 @@ class AuthService {
   }
 
   private loadFromDisk() {
-    const candidates = [USERS_FILE, path.resolve(process.cwd(), 'server/.data/users.json')];
+    const candidates = [
+      USERS_FILE,
+      path.resolve(process.cwd(), 'server/.data/users.json'),
+      path.resolve(process.cwd(), '../.data/users.json'),
+    ];
     for (const filePath of candidates) {
       try {
         if (fs.existsSync(filePath)) {
@@ -90,7 +94,6 @@ class AuthService {
           for (const u of list) {
             this.usersByEmail.set(u.email.toLowerCase(), u);
           }
-          break;
         }
       } catch {
         // Fall back safely if disk is unreadable
