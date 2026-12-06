@@ -1,40 +1,52 @@
 import React, { useState } from 'react';
-import { Sparkles, X, ArrowRight, Wand2 } from 'lucide-react';
+import { Sparkles, X, ArrowRight, Wand2, AlertCircle, Loader2 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 
 interface AIPromptModalProps {
-  onGenerateDiagram: (prompt: string) => void;
+  onGenerateDiagram: (prompt: string) => Promise<void> | void;
 }
 
 const PRESET_EXAMPLES = [
-  'Microservice Auth Flow (Client -> Gateway -> Auth Service -> PostgreSQL DB)',
-  'User Onboarding Decision Tree (Sign Up -> Verified? -> Dashboard : Resend Email)',
-  'Kanban Board with Columns: Backlog, In Progress, Review, Completed',
-  'E-Commerce Order Pipeline (Cart -> Checkout -> Payment -> Fulfillment)',
+  'Full-stack architecture with React frontend, Node.js Express API, Redis cache, and MongoDB',
+  'Python FastAPI ML pipeline with Kafka queue, PyTorch inference, and PostgreSQL',
+  'User onboarding decision flowchart with email verification, 2FA check, and error retry',
+  'Microservices system behind NGINX and Cloudflare with Docker and Kubernetes',
 ];
 
 export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram }) => {
   const { isAIModalOpen, setIsAIModalOpen } = useCanvasStore();
   const [prompt, setPrompt] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   if (!isAIModalOpen) return null;
 
-  const handleSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!prompt.trim()) return;
+  const handleClose = () => {
+    if (isGenerating) return;
+    setError(null);
+    setIsAIModalOpen(false);
+  };
 
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const trimmed = prompt.trim();
+    if (!trimmed || isGenerating) return;
+
+    setError(null);
     setIsGenerating(true);
-    setTimeout(() => {
-      onGenerateDiagram(prompt);
-      setIsGenerating(false);
+    try {
+      await onGenerateDiagram(trimmed);
       setIsAIModalOpen(false);
       setPrompt('');
-    }, 600);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to generate diagram. Please try again.');
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   return (
-    <div className="modal-overlay" onClick={() => setIsAIModalOpen(false)}>
+    <div className="modal-overlay" onClick={handleClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
@@ -43,15 +55,32 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
               <Sparkles size={18} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 700 }}>AI Diagram Generator</h3>
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Generate structured flowcharts & architectures from natural language</p>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 700 }}>AI Diagram Generator</h3>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 7px',
+                    borderRadius: '9999px',
+                    background: 'rgba(99, 102, 241, 0.16)',
+                    color: '#a5b4fc',
+                  }}
+                >
+                  Gemini AI
+                </span>
+              </div>
+              <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                Generate architectures, tech stacks &amp; flowcharts from any prompt
+              </p>
             </div>
           </div>
           <button
             type="button"
             className="dock-tool-btn"
             style={{ width: '28px', height: '28px' }}
-            onClick={() => setIsAIModalOpen(false)}
+            onClick={handleClose}
+            disabled={isGenerating}
           >
             <X size={16} />
           </button>
@@ -59,12 +88,22 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
 
         {/* Prompt Input Form */}
         <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '14px' }}>
+          <div style={{ marginBottom: '12px' }}>
             <textarea
               rows={3}
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Describe your diagram or flowchart (e.g. 'Authentication flow between React, Express API, and Redis cache')..."
+              disabled={isGenerating}
+              onChange={(e) => {
+                setPrompt(e.target.value);
+                if (error) setError(null);
+              }}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSubmit();
+                }
+              }}
+              placeholder="Describe your diagram (e.g. 'React + Node.js + MongoDB auth system with Redis caching')..."
               style={{
                 width: '100%',
                 padding: '12px',
@@ -79,6 +118,26 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
             />
           </div>
 
+          {error && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '8px 10px',
+                marginBottom: '12px',
+                borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.14)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                color: '#f87171',
+                fontSize: '12px',
+              }}
+            >
+              <AlertCircle size={14} style={{ flexShrink: 0 }} />
+              <span>{error}</span>
+            </div>
+          )}
+
           {/* Quick Preset Pills */}
           <div style={{ marginBottom: '18px' }}>
             <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: '6px' }}>
@@ -89,7 +148,11 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
                 <button
                   key={i}
                   type="button"
-                  onClick={() => setPrompt(ex)}
+                  disabled={isGenerating}
+                  onClick={() => {
+                    setPrompt(ex);
+                    setError(null);
+                  }}
                   style={{
                     padding: '6px 10px',
                     borderRadius: '6px',
@@ -116,7 +179,8 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
               type="button"
               className="dock-tool-btn"
               style={{ width: 'auto', padding: '8px 14px', borderRadius: '8px', fontSize: '13px' }}
-              onClick={() => setIsAIModalOpen(false)}
+              onClick={handleClose}
+              disabled={isGenerating}
             >
               Cancel
             </button>
@@ -135,8 +199,8 @@ export const AIPromptModal: React.FC<AIPromptModalProps> = ({ onGenerateDiagram 
                 opacity: isGenerating || !prompt.trim() ? 0.6 : 1,
               }}
             >
-              <Wand2 size={15} />
-              <span>{isGenerating ? 'Generating...' : 'Generate Diagram'}</span>
+              {isGenerating ? <Loader2 size={15} className="spin" /> : <Wand2 size={15} />}
+              <span>{isGenerating ? 'Generating with Gemini...' : 'Generate Diagram'}</span>
             </button>
           </div>
         </form>

@@ -19,7 +19,7 @@ import { TemplatesModal } from './components/modals/TemplatesModal';
 import { WorkspacesModal } from './components/modals/WorkspacesModal';
 import { MeetingLimitModal, MeetingLimitBanner } from './components/modals/MeetingLimitModal';
 import { AuthPages } from './components/auth/AuthPages';
-import { parsePromptToTopology, compileAndInjectDiagram } from './services/aiCompiler';
+import { generateDiagramFromPrompt, compileAndInjectDiagram } from './services/aiCompiler';
 
 function BoardWorkspace({ visible }: { visible: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -71,13 +71,13 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
   } = useFabricCanvas(containerRef);
 
   const handleGenerateAIDiagram = useCallback(
-    (prompt: string) => {
+    async (prompt: string) => {
       if (isEditLocked) {
         setIsMeetingLimitModalOpen(true);
         return;
       }
       if (!canvasRef.current) return;
-      const topology = parsePromptToTopology(prompt);
+      const { topology } = await generateDiagramFromPrompt(prompt);
       const created = compileAndInjectDiagram(canvasRef.current, topology);
       syncAddedObjects(created);
     },
