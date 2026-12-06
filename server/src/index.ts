@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { connectDatabase, getDatabaseStatus } from './db/connection.js';
 import { roomManager } from './socket/roomManager.js';
 import { authService, PublicUser } from './auth/authService.js';
+import { generateDiagramWithGemini, isGeminiConfigured } from './services/aiService.js';
 import { ClientToServerEvents, ServerToClientEvents } from './types.js';
 
 const app = express();
@@ -58,6 +59,10 @@ const loginSchema = z.object({
 
 const boardTitleSchema = z.object({
   title: z.string().trim().min(1, 'Board title cannot be empty').max(80),
+});
+
+const aiDiagramPromptSchema = z.object({
+  prompt: z.string().trim().min(3, 'Please describe your diagram in at least 3 characters').max(800),
 });
 
 async function requireAuthUser(req: Request, res: Response): Promise<PublicUser | null> {
@@ -170,12 +175,34 @@ app.delete('/api/boards/:roomId', async (req, res) => {
   }
 });
 
-// Health check endpoint (includes MongoDB connection state)
+// AI Diagram Generation Endpoint (Google Gemini)
+app.post('/api/ai/diagram', async (req, res) => {
+  const parsed = aiDiagramPromptSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid prompt' });
+    return;
+  }
+
+  try {
+    const result = await generateDiagramWithGemini(parsed.data.prompt);
+    res.json(result);
+  } catch (err: any) {
+    if (err?.code === 'AI_NOT_CONFIGURED') {
+      res.status(503).json({ error: err.message, code: 'AI_NOT_CONFIGURED' });
+      return;
+    }
+    const status = err?.status === 429 ? 429 : 502;
+    res.status(status).json({ error: err?.message || 'Failed to generate AI diagram' });
+  }
+});
+
+// Health check endpoint (includes MongoDB connection state & AI status)
 app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'CollabSpace Real-Time Server',
     database: getDatabaseStatus(),
+    ai: { provider: 'gemini', configured: isGeminiConfigured() },
     time: new Date().toISOString(),
   });
 });
