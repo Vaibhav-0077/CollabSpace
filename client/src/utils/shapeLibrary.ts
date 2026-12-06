@@ -9,8 +9,15 @@ import {
   type FabricObject,
 } from 'fabric';
 import { nanoid } from 'nanoid';
+import {
+  TECH_ICONS,
+  TECH_ICON_BY_ID,
+  createTechArchitectureCard,
+  type TechShapeId,
+  type TechCategory,
+} from './techIcons';
 
-export type DrawioShapeId =
+export type BaseDrawioShapeId =
   | 'user-actor'
   | 'user-profile'
   | 'user-team'
@@ -33,10 +40,13 @@ export type DrawioShapeId =
   | 'mobile'
   | 'container';
 
+export type DrawioShapeId = BaseDrawioShapeId | TechShapeId;
+
 export type ShapeCategory =
   | 'Users & People'
   | 'Flowchart & Logic'
-  | 'Cloud, System & UI';
+  | 'Cloud, System & UI'
+  | TechCategory;
 
 export interface DrawioShapeDef {
   id: DrawioShapeId;
@@ -49,6 +59,10 @@ export const SHAPE_CATEGORIES: ShapeCategory[] = [
   'Users & People',
   'Flowchart & Logic',
   'Cloud, System & UI',
+  'Languages & Runtimes',
+  'Frameworks & Libraries',
+  'Databases & Messaging',
+  'Cloud, DevOps & Tools',
 ];
 
 export const DRAWIO_SHAPES: DrawioShapeDef[] = [
@@ -183,6 +197,12 @@ export const DRAWIO_SHAPES: DrawioShapeDef[] = [
     category: 'Cloud, System & UI',
     keywords: ['container', 'frame', 'zone', 'swimlane', 'vpc', 'boundary'],
   },
+  ...TECH_ICONS.map((icon) => ({
+    id: icon.id,
+    name: icon.name,
+    category: icon.category,
+    keywords: icon.keywords,
+  })),
 ];
 
 interface BuildShapeOptions {
@@ -194,16 +214,22 @@ interface BuildShapeOptions {
 }
 
 /**
- * Generates any Draw.io library shape centered cleanly at (x, y)
+ * Generates any Draw.io library shape or Tech Architecture Card centered cleanly at (x, y)
  */
 export function createDrawioShape(
   shapeId: DrawioShapeId,
-  { x, y, fill = 'transparent', stroke = '#6366f1', strokeWidth = 2 }: BuildShapeOptions
+  options: BuildShapeOptions
 ): FabricObject {
+  const techSpec = (TECH_ICON_BY_ID as Record<string, typeof TECH_ICONS[number] | undefined>)[shapeId];
+  if (techSpec) {
+    return createTechArchitectureCard(techSpec, options);
+  }
+
+  const { x, y, fill = 'transparent', stroke = '#6366f1', strokeWidth = 2 } = options;
   const defaultFill = fill === 'transparent' ? '#ffffff' : fill;
   let obj: FabricObject;
 
-  switch (shapeId) {
+  switch (shapeId as BaseDrawioShapeId) {
     case 'user-actor': {
       const head = new Circle({
         id: nanoid(8),

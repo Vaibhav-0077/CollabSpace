@@ -496,6 +496,10 @@ export function initRoughPatch() {
 
   const origPathRender = FabricPath.prototype._render;
   FabricPath.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    if ((this as any).preserveFill && !(this as any).isDiagramPath) {
+      origPathRender.call(this, ctx);
+      return;
+    }
     const isRough =
       (this as any).isRough ??
       (Boolean((this as any).isDiagramPath) && useCanvasStore.getState().roughMode);

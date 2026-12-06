@@ -7,12 +7,25 @@ import {
   type DrawioShapeId,
   type ShapeCategory,
 } from '../../utils/shapeLibrary';
+import { TECH_ICON_BY_ID, type TechShapeId } from '../../utils/techIcons';
 
 interface ShapesPanelProps {
   onInsertShape: (shapeId: DrawioShapeId) => void;
 }
 
 const ShapeThumbnail: React.FC<{ id: DrawioShapeId }> = ({ id }) => {
+  const techSpec = (TECH_ICON_BY_ID as Record<string, (typeof TECH_ICON_BY_ID)[TechShapeId] | undefined>)[id];
+  if (techSpec) {
+    return (
+      <svg viewBox="0 0 24 24" className="shape-thumb-svg" aria-hidden="true">
+        <path
+          d={techSpec.path}
+          fill={techSpec.darkMono ? 'currentColor' : `#${techSpec.hex}`}
+        />
+      </svg>
+    );
+  }
+
   const s = 'currentColor';
   const fill = 'var(--bg-active)';
 
@@ -214,7 +227,7 @@ export const ShapesPanel: React.FC<ShapesPanelProps> = ({ onInsertShape }) => {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search (user, cloud, db)..."
+          placeholder="Search (Node, Python, React, DB)..."
           className="shapes-search-input"
         />
         {searchQuery && (
