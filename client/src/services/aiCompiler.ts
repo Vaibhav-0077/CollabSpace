@@ -320,6 +320,7 @@ function buildDiagramNode(
       fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
       fill: isDarkTheme ? '#f8fafc' : '#0f172a',
+      objectCaching: false,
     } as any);
     extraLabels.push(caption);
 
@@ -334,6 +335,7 @@ function buildDiagramNode(
         fontWeight: '500',
         fontFamily: 'Plus Jakarta Sans',
         fill: isDarkTheme ? '#94a3b8' : '#475569',
+        objectCaching: false,
       } as any);
       extraLabels.push(subCaption);
     }
@@ -592,34 +594,70 @@ interface PlacedEntry {
   maxY: number;
 }
 
-/** Checks whether the straight segment (p1 -> p2) passes near any unrelated node box. */
-function hasIntermediateObstacle(
+/** Returns true if a quadratic Bezier connector curve intersects any unrelated node card. */
+function doesCurveHitObstacle(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  curvature: number,
+  fromId: string,
+  toId: string,
+  placedList: PlacedEntry[],
+  padding = 8
+): boolean {
+  const mx = (p1.x + p2.x) / 2;
+  const my = (p1.y + p2.y) / 2;
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const cpX = mx + (-dy / len) * curvature;
+  const cpY = my + (dx / len) * curvature;
+
+  for (let i = 1; i <= 15; i++) {
+    const t = 0.06 + (i / 16) * 0.88;
+    const u = 1 - t;
+    const bx = u * u * p1.x + 2 * u * t * cpX + t * t * p2.x;
+    const by = u * u * p1.y + 2 * u * t * cpY + t * t * p2.y;
+
+    for (const entry of placedList) {
+      if (entry.spec.id === fromId || entry.spec.id === toId) continue;
+      if (
+        bx >= entry.minX - padding &&
+        bx <= entry.maxX + padding &&
+        by >= entry.minY - padding &&
+        by <= entry.maxY + padding
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Picks the tightest quadratic Bezier curvature that clears intermediate cards, or null if blocked. */
+function findCollisionFreeCurvature(
   p1: { x: number; y: number },
   p2: { x: number; y: number },
   fromId: string,
   toId: string,
-  placedList: PlacedEntry[]
-): boolean {
-  const segMinX = Math.min(p1.x, p2.x);
-  const segMaxX = Math.max(p1.x, p2.x);
-  const segMinY = Math.min(p1.y, p2.y);
-  const segMaxY = Math.max(p1.y, p2.y);
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const margin = 16;
+  placedList: PlacedEntry[],
+  preferredSign: 1 | -1,
+  magnitudes: number[],
+  allowOpposite = true
+): number | null {
+  const candidates: number[] = [];
+  for (const mag of magnitudes) {
+    candidates.push(mag === 0 ? 0 : preferredSign * mag);
+    if (mag !== 0 && allowOpposite) {
+      candidates.push(-preferredSign * mag);
+    }
+  }
 
-  return placedList.some((entry) => {
-    if (entry.spec.id === fromId || entry.spec.id === toId) return false;
-    if (entry.maxX + margin < segMinX || entry.minX - margin > segMaxX) return false;
-    if (entry.maxY + margin < segMinY || entry.minY - margin > segMaxY) return false;
-
-    const halfW = (entry.maxX - entry.minX) / 2 + margin;
-    const halfH = (entry.maxY - entry.minY) / 2 + margin;
-    const dist = Math.abs(dy * entry.x - dx * entry.y + p2.x * p1.y - p2.y * p1.x) / len;
-    const threshold = Math.abs(dx) >= Math.abs(dy) ? halfH : halfW;
-    return dist < threshold;
-  });
+  for (const cand of candidates) {
+    if (!doesCurveHitObstacle(p1, p2, cand, fromId, toId, placedList)) {
+      return cand;
+    }
+  }
+  return null;
 }
 
 /** Splits a zone's layer list into disjoint contiguous index runs so zones never overlap. */
@@ -798,6 +836,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
         fontFamily: 'Plus Jakarta Sans',
         charSpacing: 55,
         fill: zPalette.stroke,
+        objectCaching: false,
       } as any);
       if ((zoneHeader.width || 0) > zoneW - 28) {
         zoneHeader.set({ fontSize: 9.5, charSpacing: 20 });
@@ -820,6 +859,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
       fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
       fill: isDarkTheme ? '#f8fafc' : '#0f172a',
+      objectCaching: false,
     } as any);
     canvas.add(heading);
     heading.setCoords();
@@ -881,28 +921,113 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
 
     const fromAnchors = getShapeAnchors(fromEntry.obj);
     const toAnchors = getShapeAnchors(toEntry.obj);
-    const p1 = fromAnchors.find((a) => a.type === fromAnchor) || fromAnchors[1];
-    const p2 = toAnchors.find((a) => a.type === toAnchor) || toAnchors[3];
+    let p1 = fromAnchors.find((a) => a.type === fromAnchor) || fromAnchors[1];
+    let p2 = toAnchors.find((a) => a.type === toAnchor) || toAnchors[3];
 
     let curvature = 0;
     if (isBackward) {
-      if (topology.direction === 'TB') {
-        curvature = fromAnchor === 'right' ? 165 : -165;
-      } else {
-        curvature = -165;
-      }
+      const sign: 1 | -1 = topology.direction === 'TB' && fromAnchor !== 'right' ? -1 : topology.direction === 'TB' ? 1 : -1;
+      curvature =
+        findCollisionFreeCurvature(
+          p1,
+          p2,
+          edge.from,
+          edge.to,
+          placedList,
+          sign,
+          [165, 230, 300, 380],
+          false
+        ) ?? sign * 240;
     } else if (isSameLayer) {
       const orderDiff = Math.abs(toEntry.orderIdx - fromEntry.orderIdx);
       if (orderDiff >= 2) {
-        curvature = idx % 2 === 0 ? 130 : -130;
+        const sign: 1 | -1 = idx % 2 === 0 ? 1 : -1;
+        curvature =
+          findCollisionFreeCurvature(
+            p1,
+            p2,
+            edge.from,
+            edge.to,
+            placedList,
+            sign,
+            [135, 195, 260, 330]
+          ) ?? sign * 210;
       }
     } else if (layerJump >= 2) {
-      const blocked = hasIntermediateObstacle(p1, p2, edge.from, edge.to, placedList);
-      if (blocked) {
-        if (topology.direction === 'TB') {
-          curvature = p1.x <= centerX ? -175 : 175;
-        } else {
-          curvature = p1.y <= centerY ? -175 : 175;
+      const midPt = (p1.y + p2.y) / 2;
+      const sign: 1 | -1 =
+        topology.direction === 'TB'
+          ? (p1.x + p2.x) / 2 <= centerX
+            ? -1
+            : 1
+          : midPt <= centerY
+            ? -1
+            : 1;
+
+      const directHit = findCollisionFreeCurvature(
+        p1,
+        p2,
+        edge.from,
+        edge.to,
+        placedList,
+        sign,
+        [0, 95, 145, 195]
+      );
+
+      if (directHit !== null) {
+        curvature = directHit;
+      } else {
+        const detourTries: Array<{ from: AnchorType; to: AnchorType; s: 1 | -1 }> =
+          topology.direction === 'TB'
+            ? p1.x <= centerX
+              ? [
+                  { from: 'left', to: 'top', s: -1 },
+                  { from: 'left', to: 'left', s: -1 },
+                  { from: 'right', to: 'top', s: 1 },
+                ]
+              : [
+                  { from: 'right', to: 'top', s: 1 },
+                  { from: 'right', to: 'right', s: 1 },
+                  { from: 'left', to: 'top', s: -1 },
+                ]
+            : p1.y <= centerY
+              ? [
+                  { from: 'top', to: 'left', s: -1 },
+                  { from: 'top', to: 'top', s: -1 },
+                  { from: 'bottom', to: 'left', s: 1 },
+                ]
+              : [
+                  { from: 'bottom', to: 'left', s: 1 },
+                  { from: 'bottom', to: 'bottom', s: 1 },
+                  { from: 'top', to: 'left', s: -1 },
+                ];
+
+        let resolved = false;
+        for (const attempt of detourTries) {
+          const ap1 = fromAnchors.find((a) => a.type === attempt.from) || p1;
+          const ap2 = toAnchors.find((a) => a.type === attempt.to) || p2;
+          const found = findCollisionFreeCurvature(
+            ap1,
+            ap2,
+            edge.from,
+            edge.to,
+            placedList,
+            attempt.s,
+            [70, 120, 175, 240, 310],
+            false
+          );
+          if (found !== null) {
+            fromAnchor = attempt.from;
+            toAnchor = attempt.to;
+            p1 = ap1;
+            p2 = ap2;
+            curvature = found;
+            resolved = true;
+            break;
+          }
+        }
+        if (!resolved) {
+          curvature = sign * 260;
         }
       }
     }
@@ -949,6 +1074,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
         fill: isDarkTheme ? '#e2e8f0' : '#1e293b',
         backgroundColor: isDarkTheme ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)',
         padding: 3,
+        objectCaching: false,
       } as any);
       canvas.add(edgeText);
       edgeText.setCoords();

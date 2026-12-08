@@ -203,6 +203,9 @@ function renderCurveHandleCircle(
  * Attaches custom rendering (curved line + arrowhead) and interactive controls to Line
  */
 export function attachArrowHead(line: Line) {
+  // Disable per-object offscreen cache canvas so wide curved/rough strokes never clip when zoomed
+  line.set({ objectCaching: false });
+
   // Custom render: draws straight or curved quadratic bezier + directional arrowhead
   (line as any)._render = function (ctx: CanvasRenderingContext2D) {
     const isRough = (this as any).isRough ?? useCanvasStore.getState().roughMode;
@@ -443,6 +446,7 @@ export function createSmartConnector({
     strokeWidth,
     selectable: true,
     hasControls: true,
+    objectCaching: false,
     isConnector: true,
     isCurved,
     curvature,
