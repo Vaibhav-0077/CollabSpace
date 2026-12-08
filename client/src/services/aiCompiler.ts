@@ -291,49 +291,9 @@ function buildDiagramNode(
       y,
       stroke: palette.stroke,
       strokeWidth: 2,
-    }) as Group;
-
-    const cardRect = card.getObjects()[0] as Rect | undefined;
-    const innerText = card.getObjects().find((child) => child.type === 'textbox') as
-      | Textbox
-      | undefined;
-
-    if (sub && cardRect) {
-      cardRect.set({ width: 168, height: 122 });
-      const badge = card.getObjects()[1];
-      const logo = card.getObjects()[2];
-      if (badge) badge.set({ top: -22 });
-      if (logo) logo.set({ top: -22 });
-      if (innerText) {
-        innerText.set({
-          text: spec.label,
-          top: 19,
-          width: 148,
-          fontSize: spec.label.length > 17 ? 11.5 : 12.5,
-        });
-      }
-      const subText = new Textbox(sub, {
-        id: nanoid(8),
-        left: 0,
-        top: 39,
-        width: 148,
-        fontSize: 10.5,
-        fontWeight: '500',
-        fontFamily: 'Plus Jakarta Sans',
-        fill: '#64748b',
-        textAlign: 'center',
-        originX: 'center',
-        originY: 'center',
-        preserveFill: true,
-      } as any);
-      card.add(subText);
-    } else if (innerText) {
-      innerText.set({
-        text: spec.label,
-        fontSize: spec.label.length > 16 ? 11.5 : 13,
-      });
-    }
-
+      label: spec.label,
+      sublabel: sub,
+    });
     card.setCoords();
     return { nodeObj: card, extraLabels: [] };
   }
@@ -618,6 +578,83 @@ function buildDiagramNode(
   return { nodeObj: group, extraLabels: [] };
 }
 
+interface PlacedEntry {
+  spec: NodeSpec;
+  layerIdx: number;
+  orderIdx: number;
+  obj: FabricObject;
+  extras: FabricObject[];
+  x: number;
+  y: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Checks whether the straight segment (p1 -> p2) passes near any unrelated node box. */
+function hasIntermediateObstacle(
+  p1: { x: number; y: number },
+  p2: { x: number; y: number },
+  fromId: string,
+  toId: string,
+  placedList: PlacedEntry[]
+): boolean {
+  const segMinX = Math.min(p1.x, p2.x);
+  const segMaxX = Math.max(p1.x, p2.x);
+  const segMinY = Math.min(p1.y, p2.y);
+  const segMaxY = Math.max(p1.y, p2.y);
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const margin = 16;
+
+  return placedList.some((entry) => {
+    if (entry.spec.id === fromId || entry.spec.id === toId) return false;
+    if (entry.maxX + margin < segMinX || entry.minX - margin > segMaxX) return false;
+    if (entry.maxY + margin < segMinY || entry.minY - margin > segMaxY) return false;
+
+    const halfW = (entry.maxX - entry.minX) / 2 + margin;
+    const halfH = (entry.maxY - entry.minY) / 2 + margin;
+    const dist = Math.abs(dy * entry.x - dx * entry.y + p2.x * p1.y - p2.y * p1.x) / len;
+    const threshold = Math.abs(dx) >= Math.abs(dy) ? halfH : halfW;
+    return dist < threshold;
+  });
+}
+
+/** Splits a zone's layer list into disjoint contiguous index runs so zones never overlap. */
+function buildDisjointZoneRuns(
+  zones: ZoneSpec[],
+  layerIndexByKey: Map<number, number>
+): Array<{ zone: ZoneSpec; layerKeys: number[] }> {
+  const claimed = new Set<number>();
+  const runs: Array<{ zone: ZoneSpec; layerKeys: number[] }> = [];
+
+  for (const zone of zones) {
+    const valid = Array.from(new Set(zone.layers))
+      .filter((layer) => layerIndexByKey.has(layer) && !claimed.has(layer))
+      .sort((a, b) => (layerIndexByKey.get(a) ?? 0) - (layerIndexByKey.get(b) ?? 0));
+
+    if (valid.length === 0) continue;
+    valid.forEach((layer) => claimed.add(layer));
+
+    let currentRun: number[] = [valid[0]];
+    for (let i = 1; i < valid.length; i++) {
+      const prevIdx = layerIndexByKey.get(valid[i - 1])!;
+      const currIdx = layerIndexByKey.get(valid[i])!;
+      if (currIdx === prevIdx + 1) {
+        currentRun.push(valid[i]);
+      } else {
+        runs.push({ zone, layerKeys: currentRun });
+        currentRun = [valid[i]];
+      }
+    }
+    runs.push({ zone, layerKeys: currentRun });
+  }
+
+  return runs;
+}
+
 export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopology): FabricObject[] {
   const zoom = canvas.getZoom();
   const vpt = canvas.viewportTransform;
@@ -635,20 +672,8 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
   }
 
   const sortedLayers = Array.from(layerBuckets.keys()).sort((a, b) => a - b);
+  const layerIndexByKey = new Map(sortedLayers.map((key, idx) => [key, idx]));
   const numLayers = Math.max(1, sortedLayers.length);
-
-  interface PlacedEntry {
-    spec: NodeSpec;
-    layerIdx: number;
-    obj: FabricObject;
-    extras: FabricObject[];
-    x: number;
-    y: number;
-    minX: number;
-    minY: number;
-    maxX: number;
-    maxY: number;
-  }
 
   const placedList: PlacedEntry[] = [];
   const placedById = new Map<string, PlacedEntry>();
@@ -666,33 +691,46 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
       let y = centerY;
 
       if (topology.direction === 'TB') {
-        const tierSpacingY = 205;
-        const itemSpacingX = 250;
+        const tierSpacingY = 225;
+        const itemSpacingX = 260;
         x = centerX - ((count - 1) * itemSpacingX) / 2 + itemIdx * itemSpacingX;
         y = centerY - ((numLayers - 1) * tierSpacingY) / 2 + layerIdx * tierSpacingY;
       } else {
-        const tierSpacingX = 285;
-        const itemSpacingY = 178;
+        const tierSpacingX = 300;
+        const itemSpacingY = 188;
         x = centerX - ((numLayers - 1) * tierSpacingX) / 2 + layerIdx * tierSpacingX;
         y = centerY - ((count - 1) * itemSpacingY) / 2 + itemIdx * itemSpacingY;
       }
 
       const { nodeObj, extraLabels } = buildDiagramNode(nodeSpec, x, y, isDarkTheme);
-      const w = nodeObj.getScaledWidth ? nodeObj.getScaledWidth() : nodeObj.width || 160;
-      const h = nodeObj.getScaledHeight ? nodeObj.getScaledHeight() : nodeObj.height || 100;
-      const extraBottom = extraLabels.length > 0 ? 36 : 0;
+      nodeObj.setCoords();
+      const bound = nodeObj.getBoundingRect();
+      let minX = bound.left;
+      let minY = bound.top;
+      let maxX = bound.left + bound.width;
+      let maxY = bound.top + bound.height;
+
+      extraLabels.forEach((lbl) => {
+        lbl.setCoords();
+        const lb = lbl.getBoundingRect();
+        minX = Math.min(minX, lb.left);
+        minY = Math.min(minY, lb.top);
+        maxX = Math.max(maxX, lb.left + lb.width);
+        maxY = Math.max(maxY, lb.top + lb.height);
+      });
 
       const entry: PlacedEntry = {
         spec: nodeSpec,
         layerIdx,
+        orderIdx: itemIdx,
         obj: nodeObj,
         extras: extraLabels,
         x,
         y,
-        minX: x - w / 2,
-        minY: y - h / 2,
-        maxX: x + w / 2,
-        maxY: y + h / 2 + extraBottom,
+        minX,
+        minY,
+        maxX,
+        maxY,
       };
 
       globalMinY = Math.min(globalMinY, entry.minY);
@@ -705,15 +743,16 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
 
   // 1. Add Background Architecture Zones FIRST so they stay behind nodes & arrows
   if (topology.zones && topology.zones.length > 0) {
-    topology.zones.forEach((zone) => {
-      const layerSet = new Set(zone.layers);
+    const zoneRuns = buildDisjointZoneRuns(topology.zones, layerIndexByKey);
+    zoneRuns.forEach(({ zone, layerKeys }, runIdx) => {
+      const layerSet = new Set(layerKeys);
       const members = placedList.filter((entry) => layerSet.has(entry.spec.layer));
       if (members.length === 0) return;
 
-      const zMinX = Math.min(...members.map((m) => m.minX)) - 26;
-      const zMaxX = Math.max(...members.map((m) => m.maxX)) + 26;
-      const zMinY = Math.min(...members.map((m) => m.minY)) - 42;
-      const zMaxY = Math.max(...members.map((m) => m.maxY)) + 24;
+      const zMinX = Math.min(...members.map((m) => m.minX)) - 24;
+      const zMaxX = Math.max(...members.map((m) => m.maxX)) + 24;
+      const zMinY = Math.min(...members.map((m) => m.minY)) - 44;
+      const zMaxY = Math.max(...members.map((m) => m.maxY)) + 22;
 
       const zPalette = TONE_PALETTE[zone.tone || 'indigo'] || TONE_PALETTE.indigo;
       const zoneW = Math.max(180, zMaxX - zMinX);
@@ -737,23 +776,32 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
         stroke: zPalette.zoneStroke,
         strokeWidth: 1.5,
         strokeDashArray: [7, 5],
+        isRough: false,
       } as any);
       canvas.add(zoneRect);
       zoneRect.setCoords();
       createdObjects.push(zoneRect);
 
-      const zoneHeader = new IText(zone.title.toUpperCase(), {
+      const headerTitle =
+        runIdx > 0 && zoneRuns.some((r, idx) => idx < runIdx && r.zone.id === zone.id)
+          ? `${zone.title.toUpperCase()} (${runIdx + 1})`
+          : zone.title.toUpperCase();
+
+      const zoneHeader = new IText(headerTitle, {
         id: nanoid(8),
         left: zMinX + 14,
-        top: zMinY + 14,
+        top: zMinY + 15,
         originX: 'left',
         originY: 'center',
         fontSize: 10.5,
         fontWeight: '700',
         fontFamily: 'Plus Jakarta Sans',
-        charSpacing: 70,
+        charSpacing: 55,
         fill: zPalette.stroke,
       } as any);
+      if ((zoneHeader.width || 0) > zoneW - 28) {
+        zoneHeader.set({ fontSize: 9.5, charSpacing: 20 });
+      }
       canvas.add(zoneHeader);
       zoneHeader.setCoords();
       createdObjects.push(zoneHeader);
@@ -795,7 +843,7 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
   topology.edges.forEach((edge, idx) => {
     const fromEntry = placedById.get(edge.from);
     const toEntry = placedById.get(edge.to);
-    if (!fromEntry || !toEntry) return;
+    if (!fromEntry || !toEntry || fromEntry === toEntry) return;
 
     const dx = toEntry.x - fromEntry.x;
     const dy = toEntry.y - fromEntry.y;
@@ -808,18 +856,27 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
 
     if (isBackward) {
       if (topology.direction === 'TB') {
-        fromAnchor = dx >= 0 ? 'right' : 'left';
-        toAnchor = dx >= 0 ? 'right' : 'left';
+        const goRight = dx >= 0;
+        fromAnchor = goRight ? 'right' : 'left';
+        toAnchor = goRight ? 'right' : 'left';
       } else {
         fromAnchor = 'bottom';
         toAnchor = 'bottom';
       }
-    } else if (Math.abs(dx) >= Math.abs(dy)) {
-      fromAnchor = dx >= 0 ? 'right' : 'left';
-      toAnchor = dx >= 0 ? 'left' : 'right';
+    } else if (isSameLayer) {
+      if (topology.direction === 'TB') {
+        fromAnchor = dx >= 0 ? 'right' : 'left';
+        toAnchor = dx >= 0 ? 'left' : 'right';
+      } else {
+        fromAnchor = dy >= 0 ? 'bottom' : 'top';
+        toAnchor = dy >= 0 ? 'top' : 'bottom';
+      }
+    } else if (topology.direction === 'TB') {
+      fromAnchor = 'bottom';
+      toAnchor = 'top';
     } else {
-      fromAnchor = dy >= 0 ? 'bottom' : 'top';
-      toAnchor = dy >= 0 ? 'top' : 'bottom';
+      fromAnchor = 'right';
+      toAnchor = 'left';
     }
 
     const fromAnchors = getShapeAnchors(fromEntry.obj);
@@ -827,12 +884,27 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
     const p1 = fromAnchors.find((a) => a.type === fromAnchor) || fromAnchors[1];
     const p2 = toAnchors.find((a) => a.type === toAnchor) || toAnchors[3];
 
-    // Curve skip-layer, same-layer, or return-loop edges so they route cleanly around intermediate boxes
     let curvature = 0;
     if (isBackward) {
-      curvature = topology.direction === 'TB' ? 90 : -95;
-    } else if (isSameLayer || layerJump >= 2) {
-      curvature = idx % 2 === 0 ? 55 : -55;
+      if (topology.direction === 'TB') {
+        curvature = fromAnchor === 'right' ? 165 : -165;
+      } else {
+        curvature = -165;
+      }
+    } else if (isSameLayer) {
+      const orderDiff = Math.abs(toEntry.orderIdx - fromEntry.orderIdx);
+      if (orderDiff >= 2) {
+        curvature = idx % 2 === 0 ? 130 : -130;
+      }
+    } else if (layerJump >= 2) {
+      const blocked = hasIntermediateObstacle(p1, p2, edge.from, edge.to, placedList);
+      if (blocked) {
+        if (topology.direction === 'TB') {
+          curvature = p1.x <= centerX ? -175 : 175;
+        } else {
+          curvature = p1.y <= centerY ? -175 : 175;
+        }
+      }
     }
 
     const connector = createSmartConnector({
@@ -863,19 +935,19 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
       const len = Math.hypot(ldx, ldy) || 1;
       const normX = -ldy / len;
       const normY = ldx / len;
-      const offset = curvature !== 0 ? curvature * 0.52 : -11;
+      const labelShift = curvature !== 0 ? curvature * 0.5 : -11;
 
       const edgeText = new IText(edge.label, {
         id: nanoid(8),
-        left: curvature !== 0 ? mx + normX * offset : mx,
-        top: curvature !== 0 ? my + normY * offset : my + offset,
+        left: curvature !== 0 ? mx + normX * labelShift : mx,
+        top: curvature !== 0 ? my + normY * labelShift : my + labelShift,
         originX: 'center',
         originY: 'center',
         fontSize: 10.5,
         fontWeight: '600',
         fontFamily: 'Plus Jakarta Sans',
         fill: isDarkTheme ? '#e2e8f0' : '#1e293b',
-        backgroundColor: isDarkTheme ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)',
+        backgroundColor: isDarkTheme ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)',
         padding: 3,
       } as any);
       canvas.add(edgeText);

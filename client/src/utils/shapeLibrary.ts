@@ -211,6 +211,8 @@ interface BuildShapeOptions {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  label?: string;
+  sublabel?: string;
 }
 
 /**

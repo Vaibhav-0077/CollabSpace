@@ -543,17 +543,90 @@ interface BuildCardOptions {
   fill?: string;
   stroke?: string;
   strokeWidth?: number;
+  label?: string;
+  sublabel?: string;
 }
 
 /**
  * Renders a technology or library icon as a clean connectable Architecture Card node
- * containing a crisp vector brand badge and editable title label.
+ * containing a crisp vector brand badge and editable title (+ optional sublabel).
  */
 export function createTechArchitectureCard(
   spec: TechIconEntry,
-  { x, y, fill = 'transparent', stroke = '#6366f1', strokeWidth = 2 }: BuildCardOptions
+  {
+    x,
+    y,
+    fill = 'transparent',
+    stroke = '#6366f1',
+    strokeWidth = 2,
+    label: customLabel,
+    sublabel,
+  }: BuildCardOptions
 ): FabricObject {
   const cardFill = fill === 'transparent' ? '#ffffff' : fill;
+  const titleText = (customLabel ?? spec.name).trim() || spec.name;
+  const cleanSub = sublabel?.trim();
+
+  const cardWidth = cleanSub ? 172 : 152;
+  const textWidth = cleanSub ? 152 : 132;
+  const titleFontSize = cleanSub
+    ? titleText.length > 17
+      ? 11.5
+      : 12.5
+    : titleText.length > 16
+      ? 11.5
+      : 13;
+
+  const badgeTop = cleanSub ? -25 : -15;
+  const titleObj = new Textbox(titleText, {
+    id: nanoid(8),
+    left: 0,
+    top: 29,
+    width: textWidth,
+    fontSize: titleFontSize,
+    fontWeight: '700',
+    fontFamily: 'Plus Jakarta Sans',
+    fill: '#0f172a',
+    textAlign: 'center',
+    originX: 'center',
+    originY: 'center',
+    preserveFill: true,
+  } as any);
+
+  let cardHeight = 108;
+  let shiftY = 0;
+  let subObj: Textbox | null = null;
+
+  if (cleanSub) {
+    subObj = new Textbox(cleanSub, {
+      id: nanoid(8),
+      left: 0,
+      top: 40,
+      width: textWidth,
+      fontSize: 10.5,
+      fontWeight: '500',
+      fontFamily: 'Plus Jakarta Sans',
+      fill: '#64748b',
+      textAlign: 'center',
+      originX: 'center',
+      originY: 'center',
+      preserveFill: true,
+    } as any);
+
+    const titleH = titleObj.height || 15;
+    const subH = subObj.height || 13;
+    const titleTop = badgeTop + 26 + 10 + titleH / 2;
+    const subTop = titleTop + titleH / 2 + 5 + subH / 2;
+    const contentTop = badgeTop - 26 - 12;
+    const contentBottom = subTop + subH / 2 + 12;
+
+    cardHeight = Math.max(124, Math.ceil(contentBottom - contentTop));
+    // Re-center vertically so content stays balanced around local y = 0
+    shiftY = -(contentTop + contentBottom) / 2;
+
+    titleObj.set({ top: titleTop + shiftY });
+    subObj.set({ top: subTop + shiftY });
+  }
 
   const cardBg = new Rect({
     id: nanoid(8),
@@ -561,8 +634,8 @@ export function createTechArchitectureCard(
     top: 0,
     originX: 'center',
     originY: 'center',
-    width: 152,
-    height: 108,
+    width: cardWidth,
+    height: cardHeight,
     rx: 12,
     ry: 12,
     fill: cardFill,
@@ -574,7 +647,7 @@ export function createTechArchitectureCard(
   const iconBadge = new Rect({
     id: nanoid(8),
     left: 0,
-    top: -15,
+    top: badgeTop + shiftY,
     originX: 'center',
     originY: 'center',
     width: 52,
@@ -591,7 +664,7 @@ export function createTechArchitectureCard(
   const logoPath = new FabricPath(spec.path, {
     id: nanoid(8),
     left: 0,
-    top: -15,
+    top: badgeTop + shiftY,
     originX: 'center',
     originY: 'center',
     fill: `#${spec.hex}`,
@@ -607,25 +680,14 @@ export function createTechArchitectureCard(
     scaleX: pathScale,
     scaleY: pathScale,
     left: 0,
-    top: -15,
+    top: badgeTop + shiftY,
   });
 
-  const label = new Textbox(spec.name, {
-    id: nanoid(8),
-    left: 0,
-    top: 29,
-    width: 132,
-    fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'Plus Jakarta Sans',
-    fill: '#0f172a',
-    textAlign: 'center',
-    originX: 'center',
-    originY: 'center',
-    preserveFill: true,
-  } as any);
+  const children: FabricObject[] = subObj
+    ? [cardBg, iconBadge, logoPath, titleObj, subObj]
+    : [cardBg, iconBadge, logoPath, titleObj];
 
-  const group = new Group([cardBg, iconBadge, logoPath, label], {
+  const group = new Group(children, {
     id: nanoid(8),
     left: x,
     top: y,

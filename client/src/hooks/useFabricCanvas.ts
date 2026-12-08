@@ -2028,13 +2028,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setActiveTool('select');
   }, [selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
-  const syncAddedObjects = useCallback((objects: FabricObject[]) => {
-    if (!canvasRef.current || objects.length === 0) return;
+  const syncAddedObjects = useCallback((_objects?: FabricObject[]) => {
+    if (!canvasRef.current) return;
     setHasObjects(canvasRef.current.getObjects().length > 0);
     saveHistory();
-    objects.forEach((obj) => {
-      socketService.emitObjectAdded((obj as any).toObject(CUSTOM_SERIALIZE_PROPS));
-    });
   }, [saveHistory, setHasObjects]);
 
   // Pre-built Starter Templates Injection
@@ -2538,14 +2535,22 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     let maxY = -Infinity;
 
     objects.forEach((obj: any) => {
-      const width = obj.getScaledWidth ? obj.getScaledWidth() : (obj.width || 0);
-      const height = obj.getScaledHeight ? obj.getScaledHeight() : (obj.height || 0);
-      const leftEdge = obj.originX === 'center' ? (obj.left ?? 0) - width / 2 : (obj.left ?? 0);
-      const topEdge = obj.originY === 'center' ? (obj.top ?? 0) - height / 2 : (obj.top ?? 0);
-      if (leftEdge < minX) minX = leftEdge;
-      if (topEdge < minY) minY = topEdge;
-      if (leftEdge + width > maxX) maxX = leftEdge + width;
-      if (topEdge + height > maxY) maxY = topEdge + height;
+      const bound = obj.getBoundingRect ? obj.getBoundingRect() : null;
+      if (bound) {
+        if (bound.left < minX) minX = bound.left;
+        if (bound.top < minY) minY = bound.top;
+        if (bound.left + bound.width > maxX) maxX = bound.left + bound.width;
+        if (bound.top + bound.height > maxY) maxY = bound.top + bound.height;
+      } else {
+        const width = obj.getScaledWidth ? obj.getScaledWidth() : (obj.width || 0);
+        const height = obj.getScaledHeight ? obj.getScaledHeight() : (obj.height || 0);
+        const leftEdge = obj.originX === 'center' ? (obj.left ?? 0) - width / 2 : (obj.left ?? 0);
+        const topEdge = obj.originY === 'center' ? (obj.top ?? 0) - height / 2 : (obj.top ?? 0);
+        if (leftEdge < minX) minX = leftEdge;
+        if (topEdge < minY) minY = topEdge;
+        if (leftEdge + width > maxX) maxX = leftEdge + width;
+        if (topEdge + height > maxY) maxY = topEdge + height;
+      }
     });
 
     const padding = 100;

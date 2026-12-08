@@ -201,22 +201,44 @@ Design Guidelines:
      rect, diamond (decision/condition), terminator (start/end pill), circle, database, server, cloud, queue, browser, mobile, user-profile, user-team, user-admin, hexagon, document
 5. **Edges**: Connect components meaningfully with short labels ("HTTPS", "JWT Check", "Publish", "Cache Hit", "Persist", "Yes", "No", "Retry"). Every "from" and "to" must match a node "id".`;
 
-const GEMINI_MODELS = [
-  ...(process.env.GEMINI_MODEL?.trim() ? [process.env.GEMINI_MODEL.trim()] : []),
-  'gemini-3-flash-preview',
-  'gemini-flash-latest',
-  'gemini-flash-lite-latest',
+interface GeminiAttempt {
+  model: string;
+  disableThinking: boolean;
+  timeoutMs: number;
+}
+
+const GEMINI_ATTEMPTS: GeminiAttempt[] = [
+  ...(process.env.GEMINI_MODEL?.trim()
+    ? [{ model: process.env.GEMINI_MODEL.trim(), disableThinking: false, timeoutMs: 25000 }]
+    : []),
+  { model: 'gemini-3-flash-preview', disableThinking: true, timeoutMs: 22000 },
+  { model: 'gemini-flash-lite-latest', disableThinking: false, timeoutMs: 18000 },
+  { model: 'gemini-flash-latest', disableThinking: true, timeoutMs: 18000 },
 ];
 
-async function callGeminiModel(model: string, apiKey: string, prompt: string): Promise<any> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+async function callGeminiModel(
+  attempt: GeminiAttempt,
+  apiKey: string,
+  prompt: string
+): Promise<any> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${attempt.model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const generationConfig: Record<string, any> = {
+    temperature: 0.45,
+    maxOutputTokens: 4096,
+    responseMimeType: 'application/json',
+    responseSchema: GEMINI_RESPONSE_SCHEMA,
+  };
+  if (attempt.disableThinking) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
 
   let res: Response;
   try {
     res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(attempt.timeoutMs),
       body: JSON.stringify({
         systemInstruction: {
           parts: [{ text: SYSTEM_INSTRUCTION }],
@@ -231,13 +253,7 @@ async function callGeminiModel(model: string, apiKey: string, prompt: string): P
             ],
           },
         ],
-        generationConfig: {
-          temperature: 0.45,
-          maxOutputTokens: 4096,
-          responseMimeType: 'application/json',
-          responseSchema: GEMINI_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
+        generationConfig,
       }),
     });
   } catch (networkErr: any) {
@@ -280,9 +296,9 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
   }
 
   let lastError: any = null;
-  for (const model of GEMINI_MODELS) {
+  for (const attempt of GEMINI_ATTEMPTS) {
     try {
-      const rawJson = await callGeminiModel(model, apiKey, prompt);
+      const rawJson = await callGeminiModel(attempt, apiKey, prompt);
       const parsed = aiTopologySchema.parse(rawJson);
 
       const normalizedNodes = parsed.nodes.map((node) => ({
@@ -300,15 +316,16 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
           nodes: normalizedNodes,
           edges: validEdges,
         },
-        model,
+        model: attempt.model,
       };
     } catch (err: any) {
       lastError = err;
       if (
+        err?.status === 400 ||
+        err?.status === 404 ||
         err?.status === 429 ||
         err?.status === 503 ||
-        err?.status === 504 ||
-        err?.status === 404
+        err?.status === 504
       ) {
         continue;
       }
