@@ -80,8 +80,9 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       const { topology } = await generateDiagramFromPrompt(prompt);
       const created = compileAndInjectDiagram(canvasRef.current, topology);
       syncAddedObjects(created);
+      requestAnimationFrame(() => fitToContent(1));
     },
-    [canvasRef, isEditLocked, setIsMeetingLimitModalOpen, syncAddedObjects]
+    [canvasRef, fitToContent, isEditLocked, setIsMeetingLimitModalOpen, syncAddedObjects]
   );
 
   // Dynamic grid style synchronized with viewport panning
@@ -190,7 +191,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         onZoomIn={zoomIn}
         onZoomOut={zoomOut}
         onResetZoom={resetZoom}
-        onFitToContent={fitToContent}
+        onFitToContent={() => fitToContent(2)}
       />
 
       {/* Modals & Sidebars */}

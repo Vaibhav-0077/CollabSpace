@@ -22,6 +22,7 @@ import { TECH_ICON_BY_ID } from '../utils/techIcons';
 export interface NodeSpec {
   id: string;
   label: string;
+  sublabel?: string;
   kind: string;
   layer: number;
   order?: number;
@@ -34,78 +35,179 @@ export interface EdgeSpec {
   label?: string;
 }
 
+export interface ZoneSpec {
+  id: string;
+  title: string;
+  layers: number[];
+  tone?: 'indigo' | 'sky' | 'emerald' | 'amber' | 'violet' | 'rose' | 'slate';
+}
+
 export interface DiagramTopology {
   title: string;
   direction: 'LR' | 'TB';
+  zones?: ZoneSpec[];
   nodes: NodeSpec[];
   edges: EdgeSpec[];
 }
 
-const TONE_PALETTE: Record<string, { fill: string; stroke: string; text: string }> = {
-  indigo: { fill: '#e0e7ff', stroke: '#6366f1', text: '#1e1b4b' },
-  sky: { fill: '#bae6fd', stroke: '#0284c7', text: '#0c4a6e' },
-  emerald: { fill: '#bbf7d0', stroke: '#10b981', text: '#064e3b' },
-  amber: { fill: '#fed7aa', stroke: '#f59e0b', text: '#78350f' },
-  violet: { fill: '#e9d5ff', stroke: '#8b5cf6', text: '#3b0764' },
-  rose: { fill: '#fbcfe8', stroke: '#ec4899', text: '#831843' },
-  slate: { fill: '#e2e8f0', stroke: '#475569', text: '#0f172a' },
+const TONE_PALETTE: Record<
+  string,
+  { fill: string; stroke: string; text: string; zoneFill: string; zoneStroke: string }
+> = {
+  indigo: {
+    fill: '#e0e7ff',
+    stroke: '#6366f1',
+    text: '#1e1b4b',
+    zoneFill: 'rgba(99, 102, 241, 0.06)',
+    zoneStroke: 'rgba(99, 102, 241, 0.42)',
+  },
+  sky: {
+    fill: '#bae6fd',
+    stroke: '#0284c7',
+    text: '#0c4a6e',
+    zoneFill: 'rgba(56, 189, 248, 0.06)',
+    zoneStroke: 'rgba(56, 189, 248, 0.42)',
+  },
+  emerald: {
+    fill: '#bbf7d0',
+    stroke: '#10b981',
+    text: '#064e3b',
+    zoneFill: 'rgba(16, 185, 129, 0.06)',
+    zoneStroke: 'rgba(16, 185, 129, 0.42)',
+  },
+  amber: {
+    fill: '#fed7aa',
+    stroke: '#f59e0b',
+    text: '#78350f',
+    zoneFill: 'rgba(245, 158, 11, 0.06)',
+    zoneStroke: 'rgba(245, 158, 11, 0.42)',
+  },
+  violet: {
+    fill: '#e9d5ff',
+    stroke: '#8b5cf6',
+    text: '#3b0764',
+    zoneFill: 'rgba(139, 92, 246, 0.06)',
+    zoneStroke: 'rgba(139, 92, 246, 0.42)',
+  },
+  rose: {
+    fill: '#fbcfe8',
+    stroke: '#ec4899',
+    text: '#831843',
+    zoneFill: 'rgba(236, 72, 153, 0.06)',
+    zoneStroke: 'rgba(236, 72, 153, 0.42)',
+  },
+  slate: {
+    fill: '#e2e8f0',
+    stroke: '#475569',
+    text: '#0f172a',
+    zoneFill: 'rgba(148, 163, 184, 0.06)',
+    zoneStroke: 'rgba(148, 163, 184, 0.42)',
+  },
 };
 
 /**
- * Local fallback compiler used only if the server AI endpoint is unconfigured or offline
+ * Medium-level local fallback compiler used only if Gemini AI is unconfigured or offline
  */
 export function parsePromptToTopology(prompt: string): DiagramTopology {
   const p = prompt.toLowerCase();
 
   if (p.includes('kanban') || p.includes('board') || p.includes('todo')) {
     return {
-      title: 'Kanban Workflow',
+      title: 'Agile Sprint Board Workflow',
       direction: 'LR',
+      zones: [
+        { id: 'z1', title: 'PLANNING', layers: [0], tone: 'amber' },
+        { id: 'z2', title: 'EXECUTION & QA', layers: [1, 2], tone: 'sky' },
+        { id: 'z3', title: 'RELEASE', layers: [3], tone: 'emerald' },
+      ],
       nodes: [
-        { id: '1', label: 'Backlog\n• Research\n• API spec', kind: 'rect', layer: 0, order: 0, tone: 'amber' },
-        { id: '2', label: 'In Progress\n• Auth flow\n• Canvas sync', kind: 'rect', layer: 1, order: 0, tone: 'sky' },
-        { id: '3', label: 'Code Review\n• Unit tests\n• Lint check', kind: 'rect', layer: 2, order: 0, tone: 'violet' },
-        { id: '4', label: 'Done\n• Deployed', kind: 'rect', layer: 3, order: 0, tone: 'emerald' },
+        { id: '1', label: 'Product Backlog', sublabel: 'User Stories & Specs', kind: 'rect', layer: 0, order: 0, tone: 'amber' },
+        { id: '2', label: 'Sprint Ready', sublabel: 'Estimated & Prioritized', kind: 'rect', layer: 0, order: 1, tone: 'amber' },
+        { id: '3', label: 'Frontend Tasks', sublabel: 'React UI & State', kind: 'tech-react', layer: 1, order: 0, tone: 'sky' },
+        { id: '4', label: 'Backend APIs', sublabel: 'Node.js & Schemas', kind: 'tech-nodejs', layer: 1, order: 1, tone: 'emerald' },
+        { id: '5', label: 'Automated Tests', sublabel: 'Unit & Integration', kind: 'tech-jest', layer: 2, order: 0, tone: 'violet' },
+        { id: '6', label: 'PR Code Review', sublabel: 'Peer Approval', kind: 'user-team', layer: 2, order: 1, tone: 'indigo' },
+        { id: '7', label: 'Container Build', sublabel: 'Docker Image CI', kind: 'tech-docker', layer: 3, order: 0, tone: 'sky' },
+        { id: '8', label: 'Live Release', sublabel: 'Production Rollout', kind: 'terminator', layer: 3, order: 1, tone: 'emerald' },
       ],
       edges: [
-        { from: '1', to: '2' },
-        { from: '2', to: '3' },
-        { from: '3', to: '4' },
+        { from: '1', to: '2', label: 'Groom' },
+        { from: '2', to: '3', label: 'Assign' },
+        { from: '2', to: '4', label: 'Assign' },
+        { from: '3', to: '5', label: 'Verify' },
+        { from: '4', to: '5', label: 'Verify' },
+        { from: '5', to: '6', label: 'Pass' },
+        { from: '6', to: '7', label: 'Merge' },
+        { from: '7', to: '8', label: 'Deploy' },
       ],
     };
   }
 
   if (p.includes('decision') || p.includes('onboard') || p.includes('auth') || p.includes('login')) {
     return {
-      title: 'Authentication Decision Flow',
+      title: 'Authentication & Security Decision Flow',
       direction: 'TB',
+      zones: [
+        { id: 'z1', title: 'CLIENT REQUEST', layers: [0, 1], tone: 'sky' },
+        { id: 'z2', title: 'VERIFICATION & 2FA', layers: [2, 3], tone: 'amber' },
+        { id: 'z3', title: 'SESSION & ACCESS', layers: [4], tone: 'emerald' },
+      ],
       nodes: [
-        { id: '1', label: 'User Registration', kind: 'terminator', layer: 0, order: 0, tone: 'sky' },
-        { id: '2', label: 'Valid Email?', kind: 'diamond', layer: 1, order: 0, tone: 'amber' },
-        { id: '3', label: 'Open Workspace', kind: 'rect', layer: 2, order: 0, tone: 'emerald' },
-        { id: '4', label: 'Show Error Prompt', kind: 'rect', layer: 2, order: 1, tone: 'rose' },
+        { id: '1', label: 'Start Sign In', sublabel: 'Open /login route', kind: 'terminator', layer: 0, order: 0, tone: 'sky' },
+        { id: '2', label: 'Enter Credentials', sublabel: 'Email + Password', kind: 'browser', layer: 1, order: 0, tone: 'indigo' },
+        { id: '3', label: 'Valid Password?', sublabel: 'Verify scrypt hash', kind: 'diamond', layer: 2, order: 0, tone: 'amber' },
+        { id: '4', label: 'Lockout Check', sublabel: 'Log Failed Attempt', kind: 'rect', layer: 2, order: 1, tone: 'rose' },
+        { id: '5', label: 'MFA Enabled?', sublabel: 'Check User Policy', kind: 'diamond', layer: 3, order: 0, tone: 'violet' },
+        { id: '6', label: 'Verify OTP', sublabel: '6-digit TOTP', kind: 'rect', layer: 3, order: 1, tone: 'amber' },
+        { id: '7', label: 'Issue Auth Token', sublabel: 'Signed HMAC Session', kind: 'user-admin', layer: 4, order: 0, tone: 'emerald' },
+        { id: '8', label: 'Load Workspace', sublabel: 'Hydrate MongoDB State', kind: 'tech-mongodb', layer: 4, order: 1, tone: 'emerald' },
       ],
       edges: [
-        { from: '1', to: '2' },
-        { from: '2', to: '3', label: 'Yes' },
-        { from: '2', to: '4', label: 'No' },
+        { from: '1', to: '2', label: 'Submit' },
+        { from: '2', to: '3', label: 'POST /login' },
+        { from: '3', to: '4', label: 'No' },
+        { from: '4', to: '2', label: 'Retry' },
+        { from: '3', to: '5', label: 'Yes' },
+        { from: '5', to: '6', label: 'Yes' },
+        { from: '5', to: '7', label: 'No' },
+        { from: '6', to: '7', label: 'Verified' },
+        { from: '7', to: '8', label: 'Authorize' },
       ],
     };
   }
 
   return {
-    title: 'Full-Stack Web Architecture',
+    title: 'Scalable Full-Stack System Architecture',
     direction: 'LR',
+    zones: [
+      { id: 'z1', title: 'CLIENT & EDGE', layers: [0, 1], tone: 'sky' },
+      { id: 'z2', title: 'MICROSERVICES', layers: [2], tone: 'indigo' },
+      { id: 'z3', title: 'CACHE & QUEUE', layers: [3], tone: 'amber' },
+      { id: 'z4', title: 'DATA & INFRA', layers: [4], tone: 'emerald' },
+    ],
     nodes: [
-      { id: '1', label: 'React Client', kind: 'tech-react', layer: 0, order: 0, tone: 'sky' },
-      { id: '2', label: 'Node.js API', kind: 'tech-nodejs', layer: 1, order: 0, tone: 'emerald' },
-      { id: '3', label: 'Redis Cache', kind: 'tech-redis', layer: 2, order: 0, tone: 'rose' },
-      { id: '4', label: 'MongoDB', kind: 'tech-mongodb', layer: 2, order: 1, tone: 'emerald' },
+      { id: '1', label: 'React Web App', sublabel: 'SPA & Live Canvas', kind: 'tech-react', layer: 0, order: 0, tone: 'sky' },
+      { id: '2', label: 'Mobile Client', sublabel: 'iOS & Android', kind: 'mobile', layer: 0, order: 1, tone: 'sky' },
+      { id: '3', label: 'Cloudflare Edge', sublabel: 'CDN, WAF & TLS', kind: 'tech-cloudflare', layer: 1, order: 0, tone: 'amber' },
+      { id: '4', label: 'NGINX Gateway', sublabel: 'Routing & Rate Limit', kind: 'tech-nginx', layer: 1, order: 1, tone: 'emerald' },
+      { id: '5', label: 'Auth Service', sublabel: 'JWT & RBAC Policy', kind: 'user-admin', layer: 2, order: 0, tone: 'violet' },
+      { id: '6', label: 'Core Node API', sublabel: 'REST & Socket.IO', kind: 'tech-nodejs', layer: 2, order: 1, tone: 'emerald' },
+      { id: '7', label: 'Redis Cache', sublabel: 'Sessions & Pub/Sub', kind: 'tech-redis', layer: 3, order: 0, tone: 'rose' },
+      { id: '8', label: 'Kafka Event Bus', sublabel: 'Async Event Streams', kind: 'tech-kafka', layer: 3, order: 1, tone: 'amber' },
+      { id: '9', label: 'MongoDB Cluster', sublabel: 'Primary Document DB', kind: 'tech-mongodb', layer: 4, order: 0, tone: 'emerald' },
+      { id: '10', label: 'Docker Workers', sublabel: 'Autoscaled Jobs', kind: 'tech-docker', layer: 4, order: 1, tone: 'sky' },
     ],
     edges: [
-      { from: '1', to: '2', label: 'HTTPS' },
-      { from: '2', to: '3', label: 'Cache' },
-      { from: '2', to: '4', label: 'Persist' },
+      { from: '1', to: '3', label: 'HTTPS' },
+      { from: '2', to: '3', label: 'HTTPS' },
+      { from: '3', to: '4', label: 'Forward' },
+      { from: '4', to: '5', label: 'Verify' },
+      { from: '4', to: '6', label: 'Proxy' },
+      { from: '6', to: '7', label: 'Cache Lookup' },
+      { from: '6', to: '8', label: 'Emit Event' },
+      { from: '6', to: '9', label: 'Persist' },
+      { from: '8', to: '10', label: 'Consume' },
+      { from: '10', to: '9', label: 'Write Batch' },
     ],
   };
 }
@@ -148,7 +250,6 @@ export async function generateDiagramFromPrompt(prompt: string): Promise<{
     throw new Error(data?.error || `AI generation failed (${res.status})`);
   } catch (err: any) {
     if (err instanceof TypeError) {
-      // Network offline / server unreachable -> graceful local template fallback
       return {
         topology: parsePromptToTopology(prompt),
         source: 'fallback',
@@ -179,8 +280,9 @@ function buildDiagramNode(
   x: number,
   y: number,
   isDarkTheme: boolean
-): { nodeObj: FabricObject; extraLabel?: FabricObject } {
+): { nodeObj: FabricObject; extraLabels: FabricObject[] } {
   const palette = TONE_PALETTE[spec.tone || 'indigo'] || TONE_PALETTE.indigo;
+  const sub = spec.sublabel?.trim();
 
   // 1. Official Tech Architecture Card (Node.js, Python, React, MongoDB, Docker, etc.)
   if (spec.kind in TECH_ICON_BY_ID) {
@@ -191,17 +293,49 @@ function buildDiagramNode(
       strokeWidth: 2,
     }) as Group;
 
+    const cardRect = card.getObjects()[0] as Rect | undefined;
     const innerText = card.getObjects().find((child) => child.type === 'textbox') as
       | Textbox
       | undefined;
-    if (innerText) {
+
+    if (sub && cardRect) {
+      cardRect.set({ width: 168, height: 122 });
+      const badge = card.getObjects()[1];
+      const logo = card.getObjects()[2];
+      if (badge) badge.set({ top: -22 });
+      if (logo) logo.set({ top: -22 });
+      if (innerText) {
+        innerText.set({
+          text: spec.label,
+          top: 19,
+          width: 148,
+          fontSize: spec.label.length > 17 ? 11.5 : 12.5,
+        });
+      }
+      const subText = new Textbox(sub, {
+        id: nanoid(8),
+        left: 0,
+        top: 39,
+        width: 148,
+        fontSize: 10.5,
+        fontWeight: '500',
+        fontFamily: 'Plus Jakarta Sans',
+        fill: '#64748b',
+        textAlign: 'center',
+        originX: 'center',
+        originY: 'center',
+        preserveFill: true,
+      } as any);
+      card.add(subText);
+    } else if (innerText) {
       innerText.set({
         text: spec.label,
         fontSize: spec.label.length > 16 ? 11.5 : 13,
       });
     }
+
     card.setCoords();
-    return { nodeObj: card };
+    return { nodeObj: card, extraLabels: [] };
   }
 
   // 2. Named Draw.io vector shapes (Cloud, Database, Server, Users, Browser, etc.)
@@ -214,23 +348,42 @@ function buildDiagramNode(
       strokeWidth: 2,
     });
     const bound = shapeObj.getBoundingRect();
+    const extraLabels: FabricObject[] = [];
+
     const caption = new IText(spec.label, {
       id: nanoid(8),
       left: x,
-      top: y + bound.height / 2 + 16,
+      top: y + bound.height / 2 + 15,
       originX: 'center',
       originY: 'center',
       fontSize: 12.5,
-      fontWeight: '600',
+      fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
       fill: isDarkTheme ? '#f8fafc' : '#0f172a',
     } as any);
-    return { nodeObj: shapeObj, extraLabel: caption };
+    extraLabels.push(caption);
+
+    if (sub) {
+      const subCaption = new IText(sub, {
+        id: nanoid(8),
+        left: x,
+        top: y + bound.height / 2 + 31,
+        originX: 'center',
+        originY: 'center',
+        fontSize: 10.5,
+        fontWeight: '500',
+        fontFamily: 'Plus Jakarta Sans',
+        fill: isDarkTheme ? '#94a3b8' : '#475569',
+      } as any);
+      extraLabels.push(subCaption);
+    }
+
+    return { nodeObj: shapeObj, extraLabels };
   }
 
   // 3. Flowchart Decision Diamond
   if (spec.kind === 'diamond') {
-    const size = 122;
+    const size = sub ? 136 : 122;
     const diamond = new Polygon(
       [
         { x: size / 2, y: 0 },
@@ -250,14 +403,15 @@ function buildDiagramNode(
       } as any
     );
 
-    const text = new Textbox(spec.label, {
+    const displayLabel = sub ? `${spec.label}\n${sub}` : spec.label;
+    const text = new Textbox(displayLabel, {
       id: nanoid(8),
       left: 0,
       top: 0,
       originX: 'center',
       originY: 'center',
-      width: 92,
-      fontSize: 12,
+      width: size - 32,
+      fontSize: sub ? 11 : 12,
       fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
       fill: palette.text,
@@ -275,42 +429,65 @@ function buildDiagramNode(
       subTargetCheck: true,
     } as any);
     group.setCoords();
-    return { nodeObj: group };
+    return { nodeObj: group, extraLabels: [] };
   }
 
   // 4. Start / End Terminator Pill
   if (spec.kind === 'terminator') {
+    const pillH = sub ? 64 : 54;
     const pill = new Rect({
       id: nanoid(8),
       left: 0,
       top: 0,
       originX: 'center',
       originY: 'center',
-      width: 176,
-      height: 54,
-      rx: 27,
-      ry: 27,
+      width: 184,
+      height: pillH,
+      rx: pillH / 2,
+      ry: pillH / 2,
       fill: palette.fill,
       stroke: palette.stroke,
       strokeWidth: 2,
     } as any);
 
-    const text = new Textbox(spec.label, {
-      id: nanoid(8),
-      left: 0,
-      top: 0,
-      originX: 'center',
-      originY: 'center',
-      width: 148,
-      fontSize: 13,
-      fontWeight: '700',
-      fontFamily: 'Plus Jakarta Sans',
-      fill: palette.text,
-      textAlign: 'center',
-      preserveFill: true,
-    } as any);
+    const children: FabricObject[] = [pill];
+    children.push(
+      new Textbox(spec.label, {
+        id: nanoid(8),
+        left: 0,
+        top: sub ? -8 : 0,
+        originX: 'center',
+        originY: 'center',
+        width: 152,
+        fontSize: 13,
+        fontWeight: '700',
+        fontFamily: 'Plus Jakarta Sans',
+        fill: palette.text,
+        textAlign: 'center',
+        preserveFill: true,
+      } as any)
+    );
+    if (sub) {
+      children.push(
+        new Textbox(sub, {
+          id: nanoid(8),
+          left: 0,
+          top: 11,
+          originX: 'center',
+          originY: 'center',
+          width: 152,
+          fontSize: 10.5,
+          fontWeight: '500',
+          fontFamily: 'Plus Jakarta Sans',
+          fill: palette.text,
+          opacity: 0.78,
+          textAlign: 'center',
+          preserveFill: true,
+        } as any)
+      );
+    }
 
-    const group = new Group([pill, text], {
+    const group = new Group(children, {
       id: nanoid(8),
       left: x,
       top: y,
@@ -320,31 +497,33 @@ function buildDiagramNode(
       subTargetCheck: true,
     } as any);
     group.setCoords();
-    return { nodeObj: group };
+    return { nodeObj: group, extraLabels: [] };
   }
 
   // 5. Circle Node
   if (spec.kind === 'circle') {
+    const r = sub ? 58 : 52;
     const circle = new Circle({
       id: nanoid(8),
       left: 0,
       top: 0,
       originX: 'center',
       originY: 'center',
-      radius: 52,
+      radius: r,
       fill: palette.fill,
       stroke: palette.stroke,
       strokeWidth: 2,
     } as any);
 
-    const text = new Textbox(spec.label, {
+    const displayLabel = sub ? `${spec.label}\n${sub}` : spec.label;
+    const text = new Textbox(displayLabel, {
       id: nanoid(8),
       left: 0,
       top: 0,
       originX: 'center',
       originY: 'center',
-      width: 82,
-      fontSize: 12.5,
+      width: r * 1.55,
+      fontSize: sub ? 11.5 : 12.5,
       fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
       fill: palette.text,
@@ -362,12 +541,12 @@ function buildDiagramNode(
       subTargetCheck: true,
     } as any);
     group.setCoords();
-    return { nodeObj: group };
+    return { nodeObj: group, extraLabels: [] };
   }
 
-  // 6. Standard Rounded Process Box ('rect' / 'process' / fallback)
-  const boxWidth = 184;
-  const boxHeight = 82;
+  // 6. Rounded Process Box ('rect' / 'process' / fallback)
+  const boxWidth = 196;
+  const boxHeight = sub ? 90 : 78;
   const rect = new Rect({
     id: nanoid(8),
     left: 0,
@@ -376,29 +555,51 @@ function buildDiagramNode(
     originY: 'center',
     width: boxWidth,
     height: boxHeight,
-    rx: 11,
-    ry: 11,
+    rx: 12,
+    ry: 12,
     fill: palette.fill,
     stroke: palette.stroke,
     strokeWidth: 2,
   } as any);
 
-  const text = new Textbox(spec.label, {
-    id: nanoid(8),
-    left: 0,
-    top: 0,
-    originX: 'center',
-    originY: 'center',
-    width: boxWidth - 24,
-    fontSize: 13,
-    fontWeight: '700',
-    fontFamily: 'Plus Jakarta Sans',
-    fill: palette.text,
-    textAlign: 'center',
-    preserveFill: true,
-  } as any);
+  const children: FabricObject[] = [rect];
+  children.push(
+    new Textbox(spec.label, {
+      id: nanoid(8),
+      left: 0,
+      top: sub ? -11 : 0,
+      originX: 'center',
+      originY: 'center',
+      width: boxWidth - 24,
+      fontSize: 13.5,
+      fontWeight: '700',
+      fontFamily: 'Plus Jakarta Sans',
+      fill: palette.text,
+      textAlign: 'center',
+      preserveFill: true,
+    } as any)
+  );
+  if (sub) {
+    children.push(
+      new Textbox(sub, {
+        id: nanoid(8),
+        left: 0,
+        top: 15,
+        originX: 'center',
+        originY: 'center',
+        width: boxWidth - 26,
+        fontSize: 11,
+        fontWeight: '500',
+        fontFamily: 'Plus Jakarta Sans',
+        fill: palette.text,
+        opacity: 0.78,
+        textAlign: 'center',
+        preserveFill: true,
+      } as any)
+    );
+  }
 
-  const group = new Group([rect, text], {
+  const group = new Group(children, {
     id: nanoid(8),
     left: x,
     top: y,
@@ -414,7 +615,7 @@ function buildDiagramNode(
     },
   } as any);
   group.setCoords();
-  return { nodeObj: group };
+  return { nodeObj: group, extraLabels: [] };
 }
 
 export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopology): FabricObject[] {
@@ -436,11 +637,24 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
   const sortedLayers = Array.from(layerBuckets.keys()).sort((a, b) => a - b);
   const numLayers = Math.max(1, sortedLayers.length);
 
-  const createdObjects: FabricObject[] = [];
-  const placedNodes = new Map<string, { obj: FabricObject; x: number; y: number }>();
+  interface PlacedEntry {
+    spec: NodeSpec;
+    layerIdx: number;
+    obj: FabricObject;
+    extras: FabricObject[];
+    x: number;
+    y: number;
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  }
 
-  let minY = Infinity;
+  const placedList: PlacedEntry[] = [];
+  const placedById = new Map<string, PlacedEntry>();
+  let globalMinY = Infinity;
 
+  // Compute node geometry cleanly before building zones so zones wrap actual bounds
   sortedLayers.forEach((layerKey, layerIdx) => {
     const bucket = (layerBuckets.get(layerKey) || []).sort(
       (a, b) => (a.order ?? 0) - (b.order ?? 0)
@@ -452,63 +666,155 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
       let y = centerY;
 
       if (topology.direction === 'TB') {
-        const tierSpacingY = 175;
-        const itemSpacingX = 240;
+        const tierSpacingY = 205;
+        const itemSpacingX = 250;
         x = centerX - ((count - 1) * itemSpacingX) / 2 + itemIdx * itemSpacingX;
         y = centerY - ((numLayers - 1) * tierSpacingY) / 2 + layerIdx * tierSpacingY;
       } else {
-        const tierSpacingX = 250;
-        const itemSpacingY = 165;
+        const tierSpacingX = 285;
+        const itemSpacingY = 178;
         x = centerX - ((numLayers - 1) * tierSpacingX) / 2 + layerIdx * tierSpacingX;
         y = centerY - ((count - 1) * itemSpacingY) / 2 + itemIdx * itemSpacingY;
       }
 
-      minY = Math.min(minY, y);
+      const { nodeObj, extraLabels } = buildDiagramNode(nodeSpec, x, y, isDarkTheme);
+      const w = nodeObj.getScaledWidth ? nodeObj.getScaledWidth() : nodeObj.width || 160;
+      const h = nodeObj.getScaledHeight ? nodeObj.getScaledHeight() : nodeObj.height || 100;
+      const extraBottom = extraLabels.length > 0 ? 36 : 0;
 
-      const { nodeObj, extraLabel } = buildDiagramNode(nodeSpec, x, y, isDarkTheme);
-      canvas.add(nodeObj);
-      nodeObj.setCoords();
-      createdObjects.push(nodeObj);
-      placedNodes.set(nodeSpec.id, { obj: nodeObj, x, y });
+      const entry: PlacedEntry = {
+        spec: nodeSpec,
+        layerIdx,
+        obj: nodeObj,
+        extras: extraLabels,
+        x,
+        y,
+        minX: x - w / 2,
+        minY: y - h / 2,
+        maxX: x + w / 2,
+        maxY: y + h / 2 + extraBottom,
+      };
 
-      if (extraLabel) {
-        canvas.add(extraLabel);
-        extraLabel.setCoords();
-        createdObjects.push(extraLabel);
-      }
+      globalMinY = Math.min(globalMinY, entry.minY);
+      placedList.push(entry);
+      placedById.set(nodeSpec.id, entry);
     });
   });
 
-  // Add Diagram Title cleanly above the layout
-  if (topology.title && Number.isFinite(minY)) {
+  const createdObjects: FabricObject[] = [];
+
+  // 1. Add Background Architecture Zones FIRST so they stay behind nodes & arrows
+  if (topology.zones && topology.zones.length > 0) {
+    topology.zones.forEach((zone) => {
+      const layerSet = new Set(zone.layers);
+      const members = placedList.filter((entry) => layerSet.has(entry.spec.layer));
+      if (members.length === 0) return;
+
+      const zMinX = Math.min(...members.map((m) => m.minX)) - 26;
+      const zMaxX = Math.max(...members.map((m) => m.maxX)) + 26;
+      const zMinY = Math.min(...members.map((m) => m.minY)) - 42;
+      const zMaxY = Math.max(...members.map((m) => m.maxY)) + 24;
+
+      const zPalette = TONE_PALETTE[zone.tone || 'indigo'] || TONE_PALETTE.indigo;
+      const zoneW = Math.max(180, zMaxX - zMinX);
+      const zoneH = Math.max(120, zMaxY - zMinY);
+      const zoneCx = (zMinX + zMaxX) / 2;
+      const zoneCy = (zMinY + zMaxY) / 2;
+
+      globalMinY = Math.min(globalMinY, zMinY);
+
+      const zoneRect = new Rect({
+        id: nanoid(8),
+        left: zoneCx,
+        top: zoneCy,
+        originX: 'center',
+        originY: 'center',
+        width: zoneW,
+        height: zoneH,
+        rx: 14,
+        ry: 14,
+        fill: zPalette.zoneFill,
+        stroke: zPalette.zoneStroke,
+        strokeWidth: 1.5,
+        strokeDashArray: [7, 5],
+      } as any);
+      canvas.add(zoneRect);
+      zoneRect.setCoords();
+      createdObjects.push(zoneRect);
+
+      const zoneHeader = new IText(zone.title.toUpperCase(), {
+        id: nanoid(8),
+        left: zMinX + 14,
+        top: zMinY + 14,
+        originX: 'left',
+        originY: 'center',
+        fontSize: 10.5,
+        fontWeight: '700',
+        fontFamily: 'Plus Jakarta Sans',
+        charSpacing: 70,
+        fill: zPalette.stroke,
+      } as any);
+      canvas.add(zoneHeader);
+      zoneHeader.setCoords();
+      createdObjects.push(zoneHeader);
+    });
+  }
+
+  // 2. Add Diagram Title cleanly above zones/nodes
+  if (topology.title && Number.isFinite(globalMinY)) {
     const heading = new IText(topology.title, {
       id: nanoid(8),
       left: centerX,
-      top: minY - 96,
+      top: globalMinY - 38,
       originX: 'center',
       originY: 'center',
-      fontSize: 18,
+      fontSize: 20,
       fontWeight: '700',
       fontFamily: 'Plus Jakarta Sans',
-      fill: isDarkTheme ? '#e2e8f0' : '#0f172a',
+      fill: isDarkTheme ? '#f8fafc' : '#0f172a',
     } as any);
     canvas.add(heading);
     heading.setCoords();
     createdObjects.push(heading);
   }
 
-  // Create magnetic smart connectors between connected nodes
-  topology.edges.forEach((edge) => {
-    const fromEntry = placedNodes.get(edge.from);
-    const toEntry = placedNodes.get(edge.to);
+  // 3. Add Nodes & Captions on top of Zones
+  placedList.forEach((entry) => {
+    canvas.add(entry.obj);
+    entry.obj.setCoords();
+    createdObjects.push(entry.obj);
+
+    entry.extras.forEach((lbl) => {
+      canvas.add(lbl);
+      lbl.setCoords();
+      createdObjects.push(lbl);
+    });
+  });
+
+  // 4. Add Magnetic Smart Connectors & Midpoint Labels
+  topology.edges.forEach((edge, idx) => {
+    const fromEntry = placedById.get(edge.from);
+    const toEntry = placedById.get(edge.to);
     if (!fromEntry || !toEntry) return;
 
     const dx = toEntry.x - fromEntry.x;
     const dy = toEntry.y - fromEntry.y;
+    const layerJump = Math.abs(toEntry.layerIdx - fromEntry.layerIdx);
+    const isBackward = toEntry.layerIdx < fromEntry.layerIdx;
+    const isSameLayer = toEntry.layerIdx === fromEntry.layerIdx;
 
     let fromAnchor: AnchorType;
     let toAnchor: AnchorType;
-    if (Math.abs(dx) >= Math.abs(dy)) {
+
+    if (isBackward) {
+      if (topology.direction === 'TB') {
+        fromAnchor = dx >= 0 ? 'right' : 'left';
+        toAnchor = dx >= 0 ? 'right' : 'left';
+      } else {
+        fromAnchor = 'bottom';
+        toAnchor = 'bottom';
+      }
+    } else if (Math.abs(dx) >= Math.abs(dy)) {
       fromAnchor = dx >= 0 ? 'right' : 'left';
       toAnchor = dx >= 0 ? 'left' : 'right';
     } else {
@@ -521,6 +827,14 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
     const p1 = fromAnchors.find((a) => a.type === fromAnchor) || fromAnchors[1];
     const p2 = toAnchors.find((a) => a.type === toAnchor) || toAnchors[3];
 
+    // Curve skip-layer, same-layer, or return-loop edges so they route cleanly around intermediate boxes
+    let curvature = 0;
+    if (isBackward) {
+      curvature = topology.direction === 'TB' ? 90 : -95;
+    } else if (isSameLayer || layerJump >= 2) {
+      curvature = idx % 2 === 0 ? 55 : -55;
+    }
+
     const connector = createSmartConnector({
       x1: p1.x,
       y1: p1.y,
@@ -530,8 +844,10 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
       toId: (toEntry.obj as any).id,
       fromAnchor,
       toAnchor,
-      stroke: '#818cf8',
+      stroke: isBackward ? '#f59e0b' : '#818cf8',
       strokeWidth: 2,
+      isCurved: curvature !== 0,
+      curvature,
       arrowhead: 'end',
     });
 
@@ -540,16 +856,27 @@ export function compileAndInjectDiagram(canvas: Canvas, topology: DiagramTopolog
     createdObjects.push(connector);
 
     if (edge.label) {
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      const ldx = p2.x - p1.x;
+      const ldy = p2.y - p1.y;
+      const len = Math.hypot(ldx, ldy) || 1;
+      const normX = -ldy / len;
+      const normY = ldx / len;
+      const offset = curvature !== 0 ? curvature * 0.52 : -11;
+
       const edgeText = new IText(edge.label, {
         id: nanoid(8),
-        left: (p1.x + p2.x) / 2,
-        top: (p1.y + p2.y) / 2 - 12,
+        left: curvature !== 0 ? mx + normX * offset : mx,
+        top: curvature !== 0 ? my + normY * offset : my + offset,
         originX: 'center',
         originY: 'center',
-        fontSize: 11,
+        fontSize: 10.5,
         fontWeight: '600',
         fontFamily: 'Plus Jakarta Sans',
-        fill: isDarkTheme ? '#cbd5e1' : '#334155',
+        fill: isDarkTheme ? '#e2e8f0' : '#1e293b',
+        backgroundColor: isDarkTheme ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)',
+        padding: 3,
       } as any);
       canvas.add(edgeText);
       edgeText.setCoords();

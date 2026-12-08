@@ -2523,7 +2523,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     }
   }, [breakFollowMode, broadcastViewport]);
 
-  const fitToContent = useCallback(() => {
+  const fitToContent = useCallback((maxFitZoom = 2) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const objects = canvas.getObjects().filter((o: any) => !o.isGuideline && !o.isAnchorPoint);
@@ -2538,14 +2538,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     let maxY = -Infinity;
 
     objects.forEach((obj: any) => {
-      const left = obj.left ?? 0;
-      const top = obj.top ?? 0;
       const width = obj.getScaledWidth ? obj.getScaledWidth() : (obj.width || 0);
       const height = obj.getScaledHeight ? obj.getScaledHeight() : (obj.height || 0);
-      if (left < minX) minX = left;
-      if (top < minY) minY = top;
-      if (left + width > maxX) maxX = left + width;
-      if (top + height > maxY) maxY = top + height;
+      const leftEdge = obj.originX === 'center' ? (obj.left ?? 0) - width / 2 : (obj.left ?? 0);
+      const topEdge = obj.originY === 'center' ? (obj.top ?? 0) - height / 2 : (obj.top ?? 0);
+      if (leftEdge < minX) minX = leftEdge;
+      if (topEdge < minY) minY = topEdge;
+      if (leftEdge + width > maxX) maxX = leftEdge + width;
+      if (topEdge + height > maxY) maxY = topEdge + height;
     });
 
     const padding = 100;
@@ -2555,7 +2555,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const canvasH = canvas.getHeight();
 
     let fitZoom = Math.min(canvasW / contentW, canvasH / contentH);
-    fitZoom = Math.max(0.1, Math.min(2, fitZoom));
+    fitZoom = Math.max(0.1, Math.min(maxFitZoom, fitZoom));
 
     const centerX = (minX + maxX) / 2;
     const centerY = (minY + maxY) / 2;

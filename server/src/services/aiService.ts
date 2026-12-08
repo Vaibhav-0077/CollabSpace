@@ -74,9 +74,10 @@ const VALID_TONES = ['indigo', 'sky', 'emerald', 'amber', 'violet', 'rose', 'sla
 const aiNodeSchema = z.object({
   id: z.string().min(1).max(40),
   label: z.string().trim().min(1).max(60),
+  sublabel: z.string().trim().max(48).optional(),
   kind: z.string().trim().min(1).max(40),
-  layer: z.number().int().min(0).max(10),
-  order: z.number().int().min(0).max(10).optional().default(0),
+  layer: z.number().int().min(0).max(12),
+  order: z.number().int().min(0).max(12).optional().default(0),
   tone: z.enum(VALID_TONES).optional().default('indigo'),
 });
 
@@ -86,11 +87,19 @@ const aiEdgeSchema = z.object({
   label: z.string().trim().max(32).optional(),
 });
 
+const aiZoneSchema = z.object({
+  id: z.string().min(1).max(40),
+  title: z.string().trim().min(1).max(48),
+  layers: z.array(z.number().int().min(0).max(12)).min(1).max(8),
+  tone: z.enum(VALID_TONES).optional().default('indigo'),
+});
+
 export const aiTopologySchema = z.object({
   title: z.string().trim().min(1).max(80),
   direction: z.enum(['LR', 'TB']).default('LR'),
-  nodes: z.array(aiNodeSchema).min(1).max(18),
-  edges: z.array(aiEdgeSchema).max(32).default([]),
+  zones: z.array(aiZoneSchema).max(6).optional().default([]),
+  nodes: z.array(aiNodeSchema).min(1).max(24),
+  edges: z.array(aiEdgeSchema).max(45).default([]),
 });
 
 export type AIDiagramTopology = z.infer<typeof aiTopologySchema>;
@@ -100,6 +109,25 @@ const GEMINI_RESPONSE_SCHEMA = {
   properties: {
     title: { type: 'STRING' },
     direction: { type: 'STRING', enum: ['LR', 'TB'] },
+    zones: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          id: { type: 'STRING' },
+          title: { type: 'STRING' },
+          layers: {
+            type: 'ARRAY',
+            items: { type: 'INTEGER' },
+          },
+          tone: {
+            type: 'STRING',
+            enum: ['indigo', 'sky', 'emerald', 'amber', 'violet', 'rose', 'slate'],
+          },
+        },
+        required: ['id', 'title', 'layers', 'tone'],
+      },
+    },
     nodes: {
       type: 'ARRAY',
       items: {
@@ -107,6 +135,7 @@ const GEMINI_RESPONSE_SCHEMA = {
         properties: {
           id: { type: 'STRING' },
           label: { type: 'STRING' },
+          sublabel: { type: 'STRING' },
           kind: { type: 'STRING' },
           layer: { type: 'INTEGER' },
           order: { type: 'INTEGER' },
@@ -115,7 +144,7 @@ const GEMINI_RESPONSE_SCHEMA = {
             enum: ['indigo', 'sky', 'emerald', 'amber', 'violet', 'rose', 'slate'],
           },
         },
-        required: ['id', 'label', 'kind', 'layer', 'order', 'tone'],
+        required: ['id', 'label', 'sublabel', 'kind', 'layer', 'order', 'tone'],
       },
     },
     edges: {
@@ -131,20 +160,36 @@ const GEMINI_RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ['title', 'direction', 'nodes', 'edges'],
+  required: ['title', 'direction', 'zones', 'nodes', 'edges'],
 };
 
-const SYSTEM_INSTRUCTION = `You are a software architecture and flowchart diagram planner for an interactive whiteboard.
-Convert the user's request into a clean, concise node-and-edge diagram JSON.
+const SYSTEM_INSTRUCTION = `You are a Principal Solutions Architect designing clear, medium-level technical diagrams and flowcharts for an interactive collaborative whiteboard.
 
-Rules:
-1. Keep node labels concise (1-4 words, readable inside a diagram box).
-2. Choose direction:
-   - "LR" (Left-to-Right) for system architectures, APIs, cloud pipelines, or Kanban stages.
-   - "TB" (Top-to-Bottom) for flowcharts, onboarding flows, and branching decision trees.
-3. Assign layer (0, 1, 2...) sequentially along the flow direction, and order (0, 1, 2...) for parallel branches or multiple items inside the same layer.
-4. Pick the best "kind" for each node ONLY from these allowed IDs:
-   - Tech cards (prefer these whenever a specific technology, language, database, or cloud tool is mentioned!):
+IMPORTANT: Do NOT generate an oversimplified 4-node toy diagram unless the user explicitly asks for a minimal sketch. Always produce a well-structured, realistic MEDIUM-LEVEL architecture or workflow with **9 to 14 nodes** across **4 to 6 layers**, organized into **3 or 4 logical zones**, and connected by **10 to 18 labeled edges**!
+
+Design Guidelines:
+1. **Rich Node Details**:
+   - "label": concise component name (1-4 words, e.g. "API Gateway", "Auth Service", "Redis Cache").
+   - "sublabel": crisp role/tech note (2-5 words, e.g. "Rate Limit & JWT", "Async Event Stream", "Read Replicas & Backup").
+2. **Realistic Medium-Level Structure**:
+   - For **System / Web / Cloud / SaaS Architectures** ("direction": "LR"):
+     - Layer 0 (Client): End users / Browser / Mobile clients (e.g. Web Client, Mobile App)
+     - Layer 1 (Edge & Security): CDN / WAF / Load Balancer / API Gateway
+     - Layer 2 (Core Services): Break backend into 2-3 parallel responsibilities (e.g. Auth Service, Core API Service, AI/Worker Service)
+     - Layer 3 (Messaging / Cache / Processing): Cache (Redis) + Async Broker/Queue (Kafka / RabbitMQ) + Background Worker
+     - Layer 4 (Persistence & Observability): Primary DB + Secondary/Search/Analytics DB + Logging/Container Runtime
+     - Group these layers cleanly into 3-4 "zones" (e.g. "Client & Edge", "Application Services", "Async & Cache", "Data & Infrastructure").
+   - For **Flowcharts / Decisions / User Workflows** ("direction": "TB"):
+     - Include Start terminator -> Input/Action steps -> 2-3 conditional Diamond decisions -> True/False parallel branches, error handling / retry loop edge back to earlier step, and End terminator(s).
+     - Use 2-3 "zones" for stages (e.g. "Entry & Validation", "Processing & Decisions", "Completion & Alerts").
+   - For **ML / AI / Data Pipelines**:
+     - Include Data Sources, Ingestion/Queue, Preprocessing, Feature/Vector Store, Model Training/Inference, API Serving, and Evaluation/Storage.
+3. **Layout Coordinates via (layer, order)**:
+   - "layer" increases along the main flow direction (0, 1, 2, 3, 4...).
+   - "order" spreads parallel branches cleanly inside the same layer (0, 1, 2...; keep <= 3 nodes per layer for readability).
+   - Every layer index appearing in "zones[].layers" must be contiguous (e.g. [0, 1], [2], [3, 4]) and no two zones should share the same layer.
+4. **Pick "kind" ONLY from these exact allowed IDs**:
+   - Tech cards (prefer these whenever a specific language, framework, database, queue, or DevOps tool fits!):
      tech-nodejs, tech-python, tech-javascript, tech-typescript, tech-java, tech-go, tech-rust, tech-cpp,
      tech-react, tech-nextjs, tech-vue, tech-angular, tech-express, tech-tailwind, tech-vite, tech-fastapi,
      tech-django, tech-springboot, tech-graphql, tech-socketio, tech-prisma, tech-zod, tech-pytorch,
@@ -153,40 +198,55 @@ Rules:
      tech-docker, tech-kubernetes, tech-gcp, tech-cloudflare, tech-vercel, tech-git, tech-github,
      tech-linux, tech-nginx, tech-postman, tech-npm
    - General architecture & flowchart shapes:
-     rect, diamond (for decisions/conditions), terminator (start/end pills), circle, database, server, cloud, queue, browser, mobile, user-profile, user-team, user-admin, hexagon, document
-5. Keep total nodes between 3 and 12 unless the prompt explicitly asks for more.
-6. Ensure every edge "from" and "to" exactly matches a node "id". Add brief edge labels where helpful (e.g., "Yes", "No", "HTTPS", "SQL", "Pub/Sub").`;
+     rect, diamond (decision/condition), terminator (start/end pill), circle, database, server, cloud, queue, browser, mobile, user-profile, user-team, user-admin, hexagon, document
+5. **Edges**: Connect components meaningfully with short labels ("HTTPS", "JWT Check", "Publish", "Cache Hit", "Persist", "Yes", "No", "Retry"). Every "from" and "to" must match a node "id".`;
 
 const GEMINI_MODELS = [
   ...(process.env.GEMINI_MODEL?.trim() ? [process.env.GEMINI_MODEL.trim()] : []),
+  'gemini-3-flash-preview',
   'gemini-flash-latest',
   'gemini-flash-lite-latest',
-  'gemini-3-flash-preview',
 ];
 
 async function callGeminiModel(model: string, apiKey: string, prompt: string): Promise<any> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: SYSTEM_INSTRUCTION }],
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: `Create a diagram for: ${prompt}` }],
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_INSTRUCTION }],
         },
-      ],
-      generationConfig: {
-        temperature: 0.25,
-        responseMimeType: 'application/json',
-        responseSchema: GEMINI_RESPONSE_SCHEMA,
-      },
-    }),
-  });
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: `Design a medium-level, detailed diagram (around 9-14 components with zones, sublabels, parallel branches, and labeled connections) for: ${prompt}`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.45,
+          maxOutputTokens: 4096,
+          responseMimeType: 'application/json',
+          responseSchema: GEMINI_RESPONSE_SCHEMA,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }),
+    });
+  } catch (networkErr: any) {
+    const err = new Error(networkErr?.message || 'Gemini request timed out') as Error & { status?: number };
+    if (networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError') {
+      err.status = 504;
+    }
+    throw err;
+  }
 
   const payload = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) {
@@ -225,7 +285,6 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
       const rawJson = await callGeminiModel(model, apiKey, prompt);
       const parsed = aiTopologySchema.parse(rawJson);
 
-      // Sanitize node kinds & filter edges to valid node IDs
       const normalizedNodes = parsed.nodes.map((node) => ({
         ...node,
         kind: VALID_SHAPES.has(node.kind) ? node.kind : 'rect',
@@ -245,8 +304,12 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
       };
     } catch (err: any) {
       lastError = err;
-      // Retry secondary free model only on transient rate-limit / overload / not-found
-      if (err?.status === 429 || err?.status === 503 || err?.status === 404) {
+      if (
+        err?.status === 429 ||
+        err?.status === 503 ||
+        err?.status === 504 ||
+        err?.status === 404
+      ) {
         continue;
       }
       throw err;
