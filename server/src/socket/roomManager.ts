@@ -4,14 +4,18 @@ import {
   UserPresence,
   EphemeralLock,
   CanvasObjectData,
+  ChatMessage,
   WorkspaceSummary,
 } from '../types.js';
 import { verifyAuthToken } from '../auth/authService.js';
 import { isDatabaseConnected } from '../db/connection.js';
-import { BoardModel, BoardObjectModel } from '../db/models.js';
+import { BoardModel, BoardObjectModel, BoardMessageModel } from '../db/models.js';
 
 export const FREE_MEETING_LIMIT_MS = 60 * 60 * 1000; // 1 hour (3,600,000 ms)
 const DEFAULT_BOARD_TITLE = 'Architecture Ideation';
+const MAX_CHAT_HISTORY = 100;
+const MAX_CHAT_IMAGE_CHARS = 4_500_000;
+const SAFE_DATA_IMAGE_REGEX = /^data:image\/(png|jpe?g|gif|webp|bmp|avif);base64,[A-Za-z0-9+/=]+$/i;
 
 interface SocketSession {
   isAuthenticated: boolean;
@@ -43,6 +47,7 @@ class RoomManager {
       users: {},
       locks: {},
       objects: {},
+      messages: [],
       seqId: 0,
     };
   }
@@ -74,18 +79,34 @@ class RoomManager {
     const loadPromise = (async () => {
       if (isDatabaseConnected()) {
         try {
-          const [boardDoc, objectDocs] = await Promise.all([
+          const [boardDoc, objectDocs, messageDocs] = await Promise.all([
             BoardModel.findOne({ boardId: roomId }).lean(),
             BoardObjectModel.find({ boardId: roomId }).lean(),
+            BoardMessageModel.find({ boardId: roomId })
+              .sort({ timestamp: -1 })
+              .limit(MAX_CHAT_HISTORY)
+              .lean(),
           ]);
 
-          if (boardDoc || objectDocs.length > 0) {
+          if (boardDoc || objectDocs.length > 0 || messageDocs.length > 0) {
             const objects: Record<string, CanvasObjectData> = {};
             for (const doc of objectDocs) {
               if (doc.data && doc.objectId) {
                 objects[doc.objectId] = doc.data as CanvasObjectData;
               }
             }
+
+            const messages: ChatMessage[] = [...messageDocs].reverse().map((doc) => ({
+              id: doc.messageId,
+              socketId: doc.socketId,
+              ...(doc.clientId ? { clientId: doc.clientId } : {}),
+              nickname: doc.nickname,
+              color: doc.color,
+              text: doc.text || '',
+              ...(doc.imageUrl ? { imageUrl: doc.imageUrl } : {}),
+              edited: Boolean(doc.edited),
+              timestamp: doc.timestamp,
+            }));
 
             const hydrated: RoomState = {
               roomId,
@@ -96,6 +117,7 @@ class RoomManager {
               users: {},
               locks: {},
               objects,
+              messages,
               seqId: boardDoc?.seqId || objectDocs.length,
             };
 
@@ -422,7 +444,7 @@ class RoomManager {
     if (Object.keys(room.users).length === 0) {
       room.locks = {};
       // Evict persisted empty-user rooms from RAM when DB is available so RAM stays bounded
-      if (isDatabaseConnected() && Object.keys(room.objects).length === 0) {
+      if (isDatabaseConnected() && Object.keys(room.objects).length === 0 && room.messages.length === 0) {
         this.rooms.delete(roomId);
       }
     }
@@ -708,6 +730,7 @@ class RoomManager {
       await Promise.all([
         BoardModel.deleteOne({ boardId }),
         BoardObjectModel.deleteMany({ boardId }),
+        BoardMessageModel.deleteMany({ boardId }),
       ]);
       this.rooms.delete(boardId);
       return true;
@@ -719,6 +742,128 @@ class RoomManager {
     }
     this.rooms.delete(boardId);
     return true;
+  }
+
+  private canManageMessage(socketId: string, target: ChatMessage): boolean {
+    if (target.socketId === socketId) return true;
+    const callerClientId = this.socketSessions.get(socketId)?.clientId;
+    return Boolean(callerClientId && target.clientId && target.clientId === callerClientId);
+  }
+
+  public addChatMessage(
+    socketId: string,
+    text?: string,
+    imageUrl?: string
+  ): { roomId: string; message: ChatMessage } | null {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId) return null;
+
+    const room = this.rooms.get(roomId);
+    const user = room?.users[socketId];
+    if (!room || !user) return null;
+
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 500) : '';
+    const cleanImage =
+      typeof imageUrl === 'string' &&
+      imageUrl.length <= MAX_CHAT_IMAGE_CHARS &&
+      SAFE_DATA_IMAGE_REGEX.test(imageUrl)
+        ? imageUrl
+        : undefined;
+
+    if (!cleanText && !cleanImage) return null;
+
+    const session = this.socketSessions.get(socketId);
+    const message: ChatMessage = {
+      id: nanoid(10),
+      socketId,
+      ...(session?.clientId ? { clientId: session.clientId } : {}),
+      nickname: user.nickname,
+      color: user.color,
+      text: cleanText,
+      ...(cleanImage ? { imageUrl: cleanImage } : {}),
+      edited: false,
+      timestamp: Date.now(),
+    };
+
+    room.messages.push(message);
+    if (room.messages.length > MAX_CHAT_HISTORY) {
+      room.messages = room.messages.slice(-MAX_CHAT_HISTORY);
+    }
+
+    if (isDatabaseConnected()) {
+      void BoardMessageModel.create({
+        boardId: roomId,
+        messageId: message.id,
+        socketId: message.socketId,
+        clientId: message.clientId,
+        nickname: message.nickname,
+        color: message.color,
+        text: message.text,
+        imageUrl: message.imageUrl,
+        edited: false,
+        timestamp: message.timestamp,
+      }).catch((err) => {
+        console.error(`[RoomManager] Failed persisting chat message (${roomId}):`, err);
+      });
+    }
+
+    return { roomId, message };
+  }
+
+  public editChatMessage(
+    socketId: string,
+    messageId: string,
+    text: string
+  ): { roomId: string; id: string; text: string; edited: boolean } | null {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId || typeof text !== 'string') return null;
+
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const cleanText = text.trim().slice(0, 500);
+    if (!cleanText) return null;
+
+    const target = room.messages.find((m) => m.id === messageId);
+    if (!target || !this.canManageMessage(socketId, target)) return null;
+
+    target.text = cleanText;
+    target.edited = true;
+
+    if (isDatabaseConnected()) {
+      void BoardMessageModel.updateOne(
+        { boardId: roomId, messageId: target.id },
+        { $set: { text: target.text, edited: true } }
+      ).catch((err) => {
+        console.error(`[RoomManager] Failed updating chat message (${roomId}):`, err);
+      });
+    }
+
+    return { roomId, id: target.id, text: target.text, edited: true };
+  }
+
+  public deleteChatMessage(
+    socketId: string,
+    messageId: string
+  ): { roomId: string; id: string } | null {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId) return null;
+
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const target = room.messages.find((m) => m.id === messageId);
+    if (!target || !this.canManageMessage(socketId, target)) return null;
+
+    room.messages = room.messages.filter((m) => m.id !== messageId);
+
+    if (isDatabaseConnected()) {
+      void BoardMessageModel.deleteOne({ boardId: roomId, messageId }).catch((err) => {
+        console.error(`[RoomManager] Failed deleting chat message (${roomId}):`, err);
+      });
+    }
+
+    return { roomId, id: messageId };
   }
 
   public getRoomIdForSocket(socketId: string): string | undefined {

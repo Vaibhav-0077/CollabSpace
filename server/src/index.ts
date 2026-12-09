@@ -422,6 +422,32 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     }
   });
 
+  // Live Project Chat (Available to all connected room collaborators including view-only guests)
+  socket.on('chat_message', ({ text, imageUrl }) => {
+    const result = roomManager.addChatMessage(socket.id, text, imageUrl);
+    if (result) {
+      io.to(result.roomId).emit('chat_message', result.message);
+    }
+  });
+
+  socket.on('edit_message', ({ id, text }) => {
+    const result = roomManager.editChatMessage(socket.id, id, text);
+    if (result) {
+      io.to(result.roomId).emit('message_edited', {
+        id: result.id,
+        text: result.text,
+        edited: result.edited,
+      });
+    }
+  });
+
+  socket.on('delete_message', ({ id }) => {
+    const result = roomManager.deleteChatMessage(socket.id, id);
+    if (result) {
+      io.to(result.roomId).emit('message_deleted', { id: result.id });
+    }
+  });
+
   // Disconnection cleanup
   socket.on('disconnect', () => {
     const result = roomManager.removeUser(socket.id);

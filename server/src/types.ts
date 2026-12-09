@@ -22,6 +22,18 @@ export interface CanvasObjectData {
   [key: string]: any;
 }
 
+export interface ChatMessage {
+  id: string;
+  socketId: string;
+  clientId?: string;
+  nickname: string;
+  color: string;
+  text: string;
+  imageUrl?: string;
+  edited?: boolean;
+  timestamp: number;
+}
+
 export interface RoomState {
   roomId: string;
   title: string;
@@ -31,6 +43,7 @@ export interface RoomState {
   users: Record<string, UserPresence>;
   locks: Record<string, EphemeralLock>;
   objects: Record<string, CanvasObjectData>;
+  messages: ChatMessage[];
   seqId: number;
 }
 
@@ -65,6 +78,9 @@ export interface ClientToServerEvents {
   object_added: (data: { object: CanvasObjectData }) => void;
   object_removed: (data: { id: string }) => void;
   canvas_clear: () => void;
+  chat_message: (data: { text?: string; imageUrl?: string }) => void;
+  edit_message: (data: { id: string; text: string }) => void;
+  delete_message: (data: { id: string }) => void;
 }
 
 export interface ServerToClientEvents {
@@ -88,5 +104,8 @@ export interface ServerToClientEvents {
   object_added: (data: { object: CanvasObjectData; seqId: number }) => void;
   object_removed: (data: { id: string; seqId: number }) => void;
   canvas_cleared: () => void;
+  chat_message: (message: ChatMessage) => void;
+  message_edited: (data: { id: string; text: string; edited: boolean }) => void;
+  message_deleted: (data: { id: string }) => void;
   session_expired: (data: { message: string }) => void;
 }

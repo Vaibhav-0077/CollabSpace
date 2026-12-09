@@ -28,6 +28,19 @@ export interface BoardObjectDoc {
   updatedAt: number;
 }
 
+export interface BoardMessageDoc {
+  boardId: string;
+  messageId: string;
+  socketId: string;
+  clientId?: string;
+  nickname: string;
+  color: string;
+  text: string;
+  imageUrl?: string;
+  edited?: boolean;
+  timestamp: number;
+}
+
 const userSchema = new Schema<UserDoc>(
   {
     userId: { type: String, required: true, unique: true, index: true },
@@ -67,6 +80,25 @@ const boardObjectSchema = new Schema<BoardObjectDoc>(
 
 boardObjectSchema.index({ boardId: 1, objectId: 1 }, { unique: true });
 
+const boardMessageSchema = new Schema<BoardMessageDoc>(
+  {
+    boardId: { type: String, required: true, index: true },
+    messageId: { type: String, required: true },
+    socketId: { type: String, required: true },
+    clientId: { type: String },
+    nickname: { type: String, required: true },
+    color: { type: String, required: true },
+    text: { type: String, default: '' },
+    imageUrl: { type: String },
+    edited: { type: Boolean, default: false },
+    timestamp: { type: Number, required: true, index: true },
+  },
+  { versionKey: false }
+);
+
+boardMessageSchema.index({ boardId: 1, messageId: 1 }, { unique: true });
+boardMessageSchema.index({ boardId: 1, timestamp: -1 });
+
 export const UserModel =
   mongoose.models.User || mongoose.model<UserDoc>('User', userSchema, 'users');
 
@@ -76,3 +108,7 @@ export const BoardModel =
 export const BoardObjectModel =
   mongoose.models.BoardObject ||
   mongoose.model<BoardObjectDoc>('BoardObject', boardObjectSchema, 'board_objects');
+
+export const BoardMessageModel =
+  mongoose.models.BoardMessage ||
+  mongoose.model<BoardMessageDoc>('BoardMessage', boardMessageSchema, 'board_messages');
