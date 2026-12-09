@@ -173,7 +173,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
   const savedColor =
     localStorage.getItem('collabspace_color') ||
     RANDOM_COLORS[Math.floor(Math.random() * RANDOM_COLORS.length)];
-  const savedTheme = (localStorage.getItem('collabspace_theme') as 'dark' | 'light') || 'dark';
+  const rawTheme = localStorage.getItem('collabspace_theme');
+  const savedTheme: 'dark' | 'light' = rawTheme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', savedTheme);
   const savedRoughMode = localStorage.getItem('collabspace_rough_mode') === 'true';
 
   return {
@@ -221,9 +223,10 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     setStrokeWidth: (strokeWidth) => set({ strokeWidth }),
     setZoom: (zoom) => set({ zoom }),
     setTheme: (theme) => {
-      localStorage.setItem('collabspace_theme', theme);
-      document.documentElement.setAttribute('data-theme', theme);
-      set({ theme });
+      const normalized: 'dark' | 'light' = theme === 'dark' ? 'dark' : 'light';
+      localStorage.setItem('collabspace_theme', normalized);
+      document.documentElement.setAttribute('data-theme', normalized);
+      set({ theme: normalized });
     },
     toggleTheme: () => set((state) => {
       const nextTheme = state.theme === 'dark' ? 'light' : 'dark';

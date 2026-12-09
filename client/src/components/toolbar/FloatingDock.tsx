@@ -7,6 +7,7 @@ import {
   Diamond as DiamondIcon, 
   StickyNote, 
   Pencil, 
+  Eraser,
   Type, 
   MoveRight, 
   Image as ImageIcon,
@@ -203,6 +204,16 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       >
         <Pencil size={16} />
         <span className="tool-tooltip">Draw Pen <kbd>P</kbd></span>
+      </button>
+
+      <button
+        type="button"
+        className={`dock-tool-btn ${activeTool === 'eraser' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
+        onClick={() => handleToolSelect('eraser')}
+        aria-label="Eraser Tool"
+      >
+        <Eraser size={16} />
+        <span className="tool-tooltip">Eraser <kbd>E</kbd></span>
       </button>
 
       <button

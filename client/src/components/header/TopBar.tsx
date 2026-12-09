@@ -83,7 +83,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     boardTitle, 
     setBoardTitle, 
     theme, 
-    toggleTheme, 
+    setTheme, 
     userColor,
     collaborators,
     mySocketId,
@@ -549,28 +549,32 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                className="export-menu-item topbar-setting-row"
-                role="menuitemcheckbox"
-                aria-checked={theme === 'dark'}
-                onClick={toggleTheme}
-              >
-                {theme === 'dark' ? (
-                  <Moon size={15} style={{ color: '#818cf8', flexShrink: 0 }} />
-                ) : (
-                  <Sun size={15} style={{ color: '#f59e0b', flexShrink: 0 }} />
-                )}
-                <div className="export-item-text">
-                  <span className="export-item-title">
-                    {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-                  </span>
-                  <span className="export-item-desc">Toggle interface appearance</span>
+              <div className="topbar-theme-picker" role="group" aria-label="Appearance Mode">
+                <div className="topbar-theme-header">
+                  <span className="export-item-title">Appearance</span>
+                  <span className="export-item-desc">Choose Light or Dark canvas</span>
                 </div>
-                <span className={`topbar-switch ${theme === 'dark' ? 'on' : ''}`}>
-                  <span className="topbar-switch-thumb" />
-                </span>
-              </button>
+                <div className="topbar-theme-options">
+                  <button
+                    type="button"
+                    className={`topbar-theme-opt ${theme === 'light' ? 'active' : ''}`}
+                    aria-pressed={theme === 'light'}
+                    onClick={() => setTheme('light')}
+                  >
+                    <Sun size={14} style={{ color: theme === 'light' ? '#f59e0b' : 'currentColor' }} />
+                    <span>Light Mode</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`topbar-theme-opt ${theme === 'dark' ? 'active' : ''}`}
+                    aria-pressed={theme === 'dark'}
+                    onClick={() => setTheme('dark')}
+                  >
+                    <Moon size={14} style={{ color: theme === 'dark' ? '#818cf8' : 'currentColor' }} />
+                    <span>Dark Mode</span>
+                  </button>
+                </div>
+              </div>
 
               <button
                 type="button"

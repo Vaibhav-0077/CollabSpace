@@ -191,8 +191,16 @@ app.post('/api/ai/diagram', async (req, res) => {
       res.status(503).json({ error: err.message, code: 'AI_NOT_CONFIGURED' });
       return;
     }
-    const status = err?.status === 429 ? 429 : 502;
-    res.status(status).json({ error: err?.message || 'Failed to generate AI diagram' });
+    const status =
+      err?.status === 429
+        ? 429
+        : err?.status === 503 || err?.status === 504
+          ? 503
+          : 502;
+    res.status(status).json({
+      error: err?.message || 'Failed to generate AI diagram',
+      ...(err?.code ? { code: err.code } : {}),
+    });
   }
 });
 

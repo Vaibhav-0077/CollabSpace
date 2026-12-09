@@ -6,6 +6,7 @@ export type ToolType =
   | 'diamond'
   | 'sticky'
   | 'pencil'
+  | 'eraser'
   | 'text'
   | 'arrow'
   | 'image'

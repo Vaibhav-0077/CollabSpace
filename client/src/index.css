@@ -1,31 +1,32 @@
-:root {
-  /* Core Theme Tokens - Dark by default for sleek modern feel */
-  --bg-primary: #0b0d14;
-  --bg-canvas: #0e111a;
-  --bg-surface: rgba(22, 26, 38, 0.75);
-  --bg-surface-elevated: rgba(30, 35, 51, 0.9);
-  --bg-surface-solid: #161a26;
-  --bg-hover: rgba(255, 255, 255, 0.08);
-  --bg-active: rgba(99, 102, 241, 0.18);
-  
-  --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-medium: rgba(255, 255, 255, 0.15);
+:root,
+[data-theme='light'] {
+  /* Core Theme Tokens - White / Light mode by default */
+  --bg-primary: #f8fafc;
+  --bg-canvas: #ffffff;
+  --bg-surface: rgba(255, 255, 255, 0.88);
+  --bg-surface-elevated: rgba(255, 255, 255, 0.96);
+  --bg-surface-solid: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-active: rgba(99, 102, 241, 0.12);
+
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-medium: rgba(0, 0, 0, 0.14);
   --border-active: #6366f1;
 
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
 
   --accent-primary: #6366f1;
   --accent-hover: #4f46e5;
   --accent-light: #818cf8;
   --accent-glow: rgba(99, 102, 241, 0.35);
 
-  --grid-dot: rgba(255, 255, 255, 0.12);
-  
-  --shadow-dock: 0 16px 36px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle);
-  --shadow-context: 0 12px 28px -4px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border-subtle);
-  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--border-medium);
+  --grid-dot: rgba(15, 23, 42, 0.13);
+
+  --shadow-dock: 0 14px 30px -6px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border-subtle);
+  --shadow-context: 0 10px 24px -4px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--border-subtle);
+  --shadow-modal: 0 20px 40px -10px rgba(0, 0, 0, 0.15), 0 0 0 1px var(--border-medium);
 
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -39,28 +40,28 @@
   --transition-smooth: 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-[data-theme='light'] {
-  --bg-primary: #f8fafc;
-  --bg-canvas: #f1f5f9;
-  --bg-surface: rgba(255, 255, 255, 0.85);
-  --bg-surface-elevated: rgba(255, 255, 255, 0.95);
-  --bg-surface-solid: #ffffff;
-  --bg-hover: rgba(0, 0, 0, 0.05);
-  --bg-active: rgba(99, 102, 241, 0.12);
+[data-theme='dark'] {
+  --bg-primary: #0b0d14;
+  --bg-canvas: #0e111a;
+  --bg-surface: rgba(22, 26, 38, 0.75);
+  --bg-surface-elevated: rgba(30, 35, 51, 0.9);
+  --bg-surface-solid: #161a26;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --bg-active: rgba(99, 102, 241, 0.18);
 
-  --border-subtle: rgba(0, 0, 0, 0.08);
-  --border-medium: rgba(0, 0, 0, 0.14);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-medium: rgba(255, 255, 255, 0.15);
   --border-active: #6366f1;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
 
-  --grid-dot: rgba(0, 0, 0, 0.12);
+  --grid-dot: rgba(255, 255, 255, 0.12);
 
-  --shadow-dock: 0 14px 30px -6px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--border-subtle);
-  --shadow-context: 0 10px 24px -4px rgba(0, 0, 0, 0.06), 0 0 0 1px var(--border-subtle);
-  --shadow-modal: 0 20px 40px -10px rgba(0, 0, 0, 0.15), 0 0 0 1px var(--border-medium);
+  --shadow-dock: 0 16px 36px -8px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border-subtle);
+  --shadow-context: 0 12px 28px -4px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--border-subtle);
+  --shadow-modal: 0 24px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--border-medium);
 }
 
 *, *::before, *::after {
@@ -2183,6 +2184,52 @@ a.export-menu-item {
 
 .topbar-switch.on .topbar-switch-thumb {
   transform: translateX(14px);
+}
+
+.topbar-theme-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.topbar-theme-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.topbar-theme-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.topbar-theme-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-medium);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.topbar-theme-opt:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.topbar-theme-opt.active {
+  color: var(--text-primary);
+  background: var(--bg-active);
+  border-color: var(--border-active);
 }
 
 /* Floating Dock More Tools Dropdown (Insert Image, Tidy Up, Templates) */

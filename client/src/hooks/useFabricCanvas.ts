@@ -95,6 +95,193 @@ async function compressImageDataUrl(dataUrl: string): Promise<string> {
   });
 }
 
+function distToSegmentSq(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return (px - x1) ** 2 + (py - y1) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return (px - (x1 + t * dx)) ** 2 + (py - (y1 + t * dy)) ** 2;
+}
+
+/** Tests whether a scene-coordinate eraser point touches an object (accurate for lines, curves, paths & shapes). */
+function isPointHittingErasableObject(
+  obj: any,
+  point: { x: number; y: number },
+  tolerance: number
+): boolean {
+  const bound = obj.getBoundingRect ? obj.getBoundingRect() : null;
+  if (!bound) return false;
+  if (
+    point.x < bound.left - tolerance ||
+    point.x > bound.left + bound.width + tolerance ||
+    point.y < bound.top - tolerance ||
+    point.y > bound.top + bound.height + tolerance
+  ) {
+    return false;
+  }
+
+  // 1. Connectors & straight lines: sample quadratic Bezier segments accurately
+  if (obj.isConnector || obj.type === 'line') {
+    const p = obj.calcLinePoints ? obj.calcLinePoints() : { x1: 0, y1: 0, x2: 0, y2: 0 };
+    const mat = obj.calcTransformMatrix();
+    const s1 = new Point(p.x1, p.y1).transform(mat);
+    const s2 = new Point(p.x2, p.y2).transform(mat);
+    const curv = obj.curvature || (obj.isCurved ? 50 : 0);
+    const hitSq = (tolerance + (obj.strokeWidth || 2) / 2) ** 2;
+
+    if (!curv) {
+      return distToSegmentSq(point.x, point.y, s1.x, s1.y, s2.x, s2.y) <= hitSq;
+    }
+
+    const dx = s2.x - s1.x;
+    const dy = s2.y - s1.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const cpX = (s1.x + s2.x) / 2 + (-dy / len) * curv;
+    const cpY = (s1.y + s2.y) / 2 + (dx / len) * curv;
+    let prev = s1;
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      const u = 1 - t;
+      const nx = u * u * s1.x + 2 * u * t * cpX + t * t * s2.x;
+      const ny = u * u * s1.y + 2 * u * t * cpY + t * t * s2.y;
+      if (distToSegmentSq(point.x, point.y, prev.x, prev.y, nx, ny) <= hitSq) {
+        return true;
+      }
+      prev = new Point(nx, ny);
+    }
+    return false;
+  }
+
+  // 2. Freehand pencil & vector SVG paths: check exact path segments unless solidly filled
+  if (obj.type === 'path' && Array.isArray(obj.path) && obj.path.length > 0) {
+    const hasSolidFill = obj.fill && obj.fill !== 'transparent' && obj.fill !== '';
+    if (hasSolidFill && obj.containsPoint?.(new Point(point.x, point.y))) {
+      return true;
+    }
+    const inv = util.invertTransform(obj.calcTransformMatrix());
+    const localPt = new Point(point.x, point.y).transform(inv);
+    const ox = obj.pathOffset?.x || 0;
+    const oy = obj.pathOffset?.y || 0;
+    const lx = localPt.x + ox;
+    const ly = localPt.y + oy;
+    const scale = Math.max(Math.abs(obj.scaleX || 1), Math.abs(obj.scaleY || 1));
+    const localTolSq = ((tolerance + (obj.strokeWidth || 2) / 2) / scale) ** 2;
+
+    let prevX = 0;
+    let prevY = 0;
+    for (const seg of obj.path) {
+      const cmd = seg[0];
+      if (cmd === 'M' || cmd === 'L') {
+        const nx = seg[1];
+        const ny = seg[2];
+        if (cmd === 'L' && distToSegmentSq(lx, ly, prevX, prevY, nx, ny) <= localTolSq) {
+          return true;
+        }
+        prevX = nx;
+        prevY = ny;
+      } else if (cmd === 'Q' && seg.length >= 5) {
+        const cx = seg[1];
+        const cy = seg[2];
+        const nx = seg[3];
+        const ny = seg[4];
+        if (
+          distToSegmentSq(lx, ly, prevX, prevY, cx, cy) <= localTolSq ||
+          distToSegmentSq(lx, ly, cx, cy, nx, ny) <= localTolSq
+        ) {
+          return true;
+        }
+        prevX = nx;
+        prevY = ny;
+      } else if (cmd === 'C' && seg.length >= 7) {
+        const nx = seg[5];
+        const ny = seg[6];
+        if (distToSegmentSq(lx, ly, prevX, prevY, nx, ny) <= localTolSq) {
+          return true;
+        }
+        prevX = nx;
+        prevY = ny;
+      }
+    }
+    return false;
+  }
+
+  // 3. Large dashed zone/container rects: match border frame so erasing inside objects won't wipe zone
+  if (
+    obj.type === 'rect' &&
+    Array.isArray(obj.strokeDashArray) &&
+    bound.width > 180 &&
+    bound.height > 140
+  ) {
+    const borderTol = Math.max(16, tolerance * 1.4);
+    const nearLeft = Math.abs(point.x - bound.left) <= borderTol;
+    const nearRight = Math.abs(point.x - (bound.left + bound.width)) <= borderTol;
+    const nearTop = Math.abs(point.y - bound.top) <= borderTol;
+    const nearBottom = Math.abs(point.y - (bound.top + bound.height)) <= borderTol;
+    return nearLeft || nearRight || nearTop || nearBottom;
+  }
+
+  return Boolean(obj.containsPoint?.(new Point(point.x, point.y)));
+}
+
+/** Dims the topmost erasable object under point and stages it for deletion on pointer release. */
+function markErasableHitAt(
+  canvas: Canvas,
+  point: { x: number; y: number },
+  pending: Map<FabricObject, number>
+): boolean {
+  const tolerance = Math.max(10, 12 / (canvas.getZoom() || 1));
+  const objects = canvas.getObjects();
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const obj: any = objects[i];
+    if (!obj || obj.isGuideline || obj.isAnchorPoint || pending.has(obj)) continue;
+    if (isPointHittingErasableObject(obj, point, tolerance)) {
+      pending.set(obj, typeof obj.opacity === 'number' ? obj.opacity : 1);
+      obj.set({ opacity: 0.24, dirty: true });
+      canvas.requestRenderAll();
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Removes objects, detaches any connectors referencing them, and emits Socket removals. */
+function removeCanvasObjects(canvas: Canvas, targets: FabricObject[]) {
+  if (targets.length === 0) return;
+  const removedIds = new Set<string>();
+  targets.forEach((obj: any) => {
+    if (obj?.id) removedIds.add(obj.id);
+  });
+
+  if (removedIds.size > 0) {
+    canvas.getObjects().forEach((o: any) => {
+      if (!o.isConnector) return;
+      if (o.fromId && removedIds.has(o.fromId)) {
+        o.fromId = undefined;
+        o.fromAnchor = undefined;
+      }
+      if (o.toId && removedIds.has(o.toId)) {
+        o.toId = undefined;
+        o.toAnchor = undefined;
+      }
+    });
+  }
+
+  targets.forEach((obj: any) => {
+    canvas.remove(obj);
+    if (obj?.id) {
+      socketService.emitObjectRemoved(obj.id);
+    }
+  });
+}
+
 const CUSTOM_SERIALIZE_PROPS = [
   'id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth',
   'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
@@ -248,6 +435,11 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   // Laser Pointer & Spotlight State
   const isLaserActiveRef = useRef<boolean>(false);
   const laserThrottleRef = useRef<number>(0);
+
+  // Interactive Whiteboard Eraser State
+  const isErasingRef = useRef<boolean>(false);
+  const erasedPendingRef = useRef<Map<FabricObject, number>>(new Map());
+  const lastEraserPointRef = useRef<{ x: number; y: number } | null>(null);
 
   // "Follow Me" Viewport Synchronizer
   const viewportBroadcastThrottleRef = useRef<number>(0);
@@ -510,6 +702,15 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
+      // Object Eraser Tool: Click or swipe to dim & remove touched objects
+      if (currentTool === 'eraser') {
+        isErasingRef.current = true;
+        erasedPendingRef.current.clear();
+        lastEraserPointRef.current = { x: point.x, y: point.y };
+        markErasableHitAt(canvas, point, erasedPendingRef.current);
+        return;
+      }
+
       // Excalidraw Text Tool: Click to start clean auto-sizing inline text directly at point (no box)
       if (currentTool === 'text') {
         const isDarkTheme = useCanvasStore.getState().theme === 'dark';
@@ -739,6 +940,19 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
       }
 
+      // Erase objects continuously as cursor swipes across canvas
+      if (activeToolRef.current === 'eraser' && isErasingRef.current && currentPoint) {
+        const prev = lastEraserPointRef.current || currentPoint;
+        const dist = Math.hypot(currentPoint.x - prev.x, currentPoint.y - prev.y);
+        const steps = Math.max(1, Math.min(16, Math.ceil(dist / 12)));
+        for (let s = 1; s <= steps; s++) {
+          const sx = prev.x + ((currentPoint.x - prev.x) * s) / steps;
+          const sy = prev.y + ((currentPoint.y - prev.y) * s) / steps;
+          markErasableHitAt(canvas, { x: sx, y: sy }, erasedPendingRef.current);
+        }
+        lastEraserPointRef.current = { x: currentPoint.x, y: currentPoint.y };
+      }
+
       // Stream glowing laser pointer points when laser tool is actively drawn
       if (activeToolRef.current === 'laser' && currentPoint) {
         if (isLaserActiveRef.current && now - laserThrottleRef.current > 16) {
@@ -756,6 +970,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       clearAnchorPoints(canvas);
       if (activeToolRef.current === 'laser') {
         isLaserActiveRef.current = false;
+      }
+      if (isErasingRef.current) {
+        isErasingRef.current = false;
+        lastEraserPointRef.current = null;
+        if (erasedPendingRef.current.size > 0) {
+          const targets = Array.from(erasedPendingRef.current.keys());
+          erasedPendingRef.current.clear();
+          removeCanvasObjects(canvas, targets);
+          canvas.discardActiveObject();
+          canvas.requestRenderAll();
+          setHasObjects(canvas.getObjects().length > 0);
+          saveHistory();
+          updateSelectionStateRef.current();
+        }
       }
       if (isPanningRef.current) {
         isPanningRef.current = false;
@@ -1520,7 +1748,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       if (!isInputFocused && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (['r', 'o', 'd', 's', 'p', 't', 'a'].includes(k) && isEditLockedRef.current) {
+        if (['r', 'o', 'd', 's', 'p', 'e', 't', 'a'].includes(k) && isEditLockedRef.current) {
           e.preventDefault();
           blockIfLockedRef.current(true);
           return;
@@ -1532,6 +1760,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         else if (k === 'd') setActiveTool('diamond');
         else if (k === 's') setActiveTool('sticky');
         else if (k === 'p') setActiveTool('pencil');
+        else if (k === 'e') setActiveTool('eraser');
         else if (k === 't') setActiveTool('text');
         else if (k === 'a') setActiveTool('arrow');
         else if (k === 'l') setActiveTool('laser');
@@ -1539,7 +1768,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           if (useCanvasStore.getState().followingSocketId !== null) {
             useCanvasStore.getState().setFollowingSocketId(null);
           }
-          if (activeToolRef.current === 'laser') {
+          if (activeToolRef.current === 'laser' || activeToolRef.current === 'eraser') {
             setActiveTool('select');
           }
         }
@@ -1731,6 +1960,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    // Restore any unfinished drag-erase opacity highlights when switching away from Eraser
+    if (activeTool !== 'eraser' && erasedPendingRef.current.size > 0) {
+      erasedPendingRef.current.forEach((prevOpacity, obj) => {
+        obj.set({ opacity: prevOpacity, dirty: true });
+      });
+      erasedPendingRef.current.clear();
+      isErasingRef.current = false;
+      canvas.requestRenderAll();
+    }
+
     if (isEditLocked) {
       canvas.isDrawingMode = false;
       canvas.selection = false;
@@ -1738,6 +1977,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.setCursor(canvas.defaultCursor);
       return;
     }
+
+    const isEraser = activeTool === 'eraser';
+    canvas.getObjects().forEach((obj: any) => {
+      if (!obj.isGuideline && !obj.isAnchorPoint) {
+        obj.set({ selectable: !isEraser, evented: true });
+      }
+    });
 
     if (activeTool === 'pencil') {
       canvas.isDrawingMode = true;
@@ -1748,30 +1994,44 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.selection = false;
       canvas.defaultCursor = 'crosshair';
       canvas.setCursor('crosshair');
+    } else if (isEraser) {
+      const eraserCursor =
+        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22'%3E%3Ccircle cx='11' cy='11' r='8' fill='rgba(239,68,68,0.16)' stroke='%23ef4444' stroke-width='1.8'/%3E%3C/svg%3E\") 11 11, crosshair";
+      canvas.isDrawingMode = false;
+      canvas.selection = false;
+      canvas.discardActiveObject();
+      canvas.defaultCursor = eraserCursor;
+      canvas.hoverCursor = eraserCursor;
+      canvas.setCursor(eraserCursor);
+      canvas.requestRenderAll();
     } else if (activeTool === 'hand') {
       canvas.isDrawingMode = false;
       canvas.selection = false;
       canvas.defaultCursor = 'grab';
+      canvas.hoverCursor = 'grab';
       canvas.setCursor('grab');
     } else if (activeTool === 'laser') {
       canvas.isDrawingMode = false;
       canvas.selection = false;
       canvas.discardActiveObject();
       canvas.defaultCursor = 'crosshair';
+      canvas.hoverCursor = 'crosshair';
       canvas.setCursor('crosshair');
       canvas.requestRenderAll();
     } else if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow', 'text'].includes(activeTool)) {
       canvas.isDrawingMode = false;
       canvas.selection = false;
       canvas.defaultCursor = 'crosshair';
+      canvas.hoverCursor = 'crosshair';
       canvas.setCursor('crosshair');
     } else {
       canvas.isDrawingMode = false;
       canvas.selection = true;
       canvas.defaultCursor = 'default';
+      canvas.hoverCursor = 'move';
       canvas.setCursor('default');
     }
-  }, [activeTool, selectedStroke, strokeWidth]);
+  }, [activeTool, isEditLocked, selectedStroke, strokeWidth]);
 
   // Center coordinate calculator for newly added shapes
   const getCanvasCenter = useCallback(() => {
@@ -2198,60 +2458,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const active = canvas.getActiveObject();
     if (!active) return;
 
-    // Handle ActiveSelection (multi-selection bulk delete)
-    if (active.type === 'activeselection') {
-      const objects = [...(active as any).getObjects()];
-      canvas.discardActiveObject();
-      objects.forEach((obj: any) => {
-        const objId = obj.id;
-        const attachedConnectors = canvas.getObjects().filter(
-          (o: any) => o.isConnector && (o.fromId === objId || o.toId === objId)
-        );
-        attachedConnectors.forEach((c: any) => {
-          if (c.fromId === objId) {
-            c.fromId = undefined;
-            c.fromAnchor = undefined;
-          }
-          if (c.toId === objId) {
-            c.toId = undefined;
-            c.toAnchor = undefined;
-          }
-        });
-        canvas.remove(obj);
-        if (objId) {
-          socketService.emitObjectRemoved(objId);
-        }
-      });
-      canvas.requestRenderAll();
-      saveHistory();
-      updateSelectionStateRef.current();
-      return;
-    }
+    const targets: FabricObject[] =
+      active.type === 'activeselection' ? [...(active as any).getObjects()] : [active];
 
-    const objId = (active as any).id;
-    // Detach any connectors bound to this shape so no orphaned references remain
-    const attachedConnectors = canvas.getObjects().filter(
-      (o: any) => o.isConnector && (o.fromId === objId || o.toId === objId)
-    );
-    attachedConnectors.forEach((c: any) => {
-      if (c.fromId === objId) {
-        c.fromId = undefined;
-        c.fromAnchor = undefined;
-      }
-      if (c.toId === objId) {
-        c.toId = undefined;
-        c.toAnchor = undefined;
-      }
-    });
-
-    canvas.remove(active);
     canvas.discardActiveObject();
+    removeCanvasObjects(canvas, targets);
     canvas.requestRenderAll();
+    setHasObjects(canvas.getObjects().length > 0);
     saveHistory();
-    if (objId) {
-      socketService.emitObjectRemoved(objId);
-    }
-  }, [saveHistory]);
+    updateSelectionStateRef.current();
+  }, [saveHistory, setHasObjects]);
 
   const duplicateSelected = useCallback(async () => {
     if (blockIfLocked()) return;

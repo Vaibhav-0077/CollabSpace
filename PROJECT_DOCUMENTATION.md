@@ -302,3 +302,472 @@ CollabSpace is configured for 1-click full-stack deployment on **Render** via [`
 | **7. Advantages & Applications** | Sections 3 & 4 |
 | **8. Limitations & Future Scope** | Section 11 (*Current Scope Boundaries & Future Roadmap*) |
 | **9. Conclusion** | Synthesis of Sections 1, 3, and 10 (Unified real-time collaborative canvas ready for cloud production) |
+
+
+
+
+
+==========================================================================================================
+                    **Technical Analysis and Understanding of CollabSpace**
+==========================================================================================================
+
+
+Complete Technical Analysis of CollabSpace
+(Analysis-only report — zero files were modified, created, or deleted, and no .env secret values are exposed.)
+1. Project Overview
+CollabSpace is a full-stack, real-time collaborative whiteboard and architecture diagramming SaaS utility modeled on Excalidraw and Draw.io. It provides:
+- An infinite-style HTML5 2D canvas powered by Fabric.js 7 with clean vector geometry and toggleable Rough.js hand-drawn rendering.
+- 69 built-in shapes & technology cards (21 Draw.io-style flowchart/system/user shapes + 48 tech/framework/cloud badges from simple-icons), 3 starter templates, smart magnetic connectors, snapping guidelines, and one-click auto-alignment (Tidy Up).
+- Real-time multi-user collaboration via Socket.IO rooms (/b/:boardId), including live world-coordinate cursors, ephemeral object drag locking, glowing laser pointer trails, and "Follow Me" presenter camera tracking.
+- 1-hour free guest session timer that locks edits into read-only mode until the user logs in or registers.
+- Persistent storage in MongoDB Atlas (collabspaceDB) via Mongoose for accounts, workspace metadata, and individual canvas objects, with graceful JSON/RAM/localStorage fallbacks if the DB is offline.
+- Google Gemini AI diagram generation (POST /api/ai/diagram) that translates prompts into layered, zone-grouped, editable architecture and flowchart topologies.
+- Single-service deployment configuration for Render (render.yaml) where Node/Express serves APIs, WebSockets, and the compiled Vite SPA bundle together.
+2. Technology Stack
+Layer	Technologies & Verified Versions	Source Reference
+Frontend UI	React ^19.3.1, React DOM ^19.3.1, TypeScript ~6.0.3, Vite ^8.3.4, @vitejs/plugin-react ^6.1.2	client/package.json
+State Management	Zustand ^5.0.16	canvasStore.ts
+Whiteboard & Graphics	Fabric.js ^7.4.0, Rough.js ^4.6.6, Lucide React ^1.61.0, simple-icons ^16.40.0, nanoid ^6.0.2	useFabricCanvas.ts, techIcons.ts
+Client Networking	socket.io-client ^4.8.4, native Fetch API	socketService.ts
+Styling & Linting	Custom CSS3 (CSS variables, glassmorphism, grid/flex), oxlint ^1.88.0	index.css, .oxlintrc.json
+Backend Runtime & API	Node.js v22.17.1, Express ^4.21.2, TypeScript ^5.7.3, tsx ^4.19.3, cors ^2.8.5, dotenv ^16.4.7, zod ^3.24.2, nanoid ^3.3.8	server/package.json
+Real-Time Server	socket.io ^4.8.1	server/src/index.ts
+Database & ODM	MongoDB Atlas + Mongoose ^9.13.2 (collabspaceDB)	connection.ts, models.ts
+Auth / Crypto	Node built-in crypto (scryptSync, timingSafeEqual, HMAC-SHA256 base64url)	authService.ts
+AI Provider	Google Gemini REST API (v1beta generateContent via Node fetch, no external AI SDK installed)	aiService.ts
+
+
+3. Complete Folder Structure
+text
+Smart Collaborator utility web/
+
+├── package.json                       # Monorepo scripts (install:all, build, start, client, server)
+
+├── render.yaml                        # Render Blueprint (single Node web service)
+
+├── .env / .env.example                # Environment vars (PORT, AUTH_SECRET, MONGODB_URI, MONGODB_DB_NAME, GEMINI_API_KEY)
+
+├── .gitignore                         # Ignores node_modules, dist, .env*, .data/, docs
+
+├── client/                            # React + Vite SPA
+
+│   ├── vite.config.ts                 # Vite React plugin config
+
+│   ├── tsconfig.app.json              # Strict TS (noUnusedLocals, noUnusedParameters, erasableSyntaxOnly)
+
+│   ├── .oxlintrc.json                 # React hooks & TypeScript lint rules
+
+│   └── src/
+
+│       ├── main.tsx                   # React root mount
+
+│       ├── App.tsx                    # Top-level routing shell (/login, /register, /b/:id) & BoardWorkspace
+
+│       ├── index.css                  # Full design system (~2586 lines, dark/light tokens & component styles)
+
+│       ├── types/canvas.ts            # ToolType, ColorOption palettes, SelectedObjectState
+
+│       ├── store/canvasStore.ts       # Global Zustand store (tools, theme, auth, timer, socket state, modals)
+
+│       ├── hooks/useFabricCanvas.ts   # Core whiteboard controller (~2730 lines: Fabric init, events, sync, export)
+
+│       ├── services/
+
+│       │   ├── authService.ts         # API_BASE_URL + login/register/me REST clients
+
+│       │   ├── workspaceService.ts    # /api/boards CRUD REST clients
+
+│       │   ├── socketService.ts       # Socket.IO connection, inbound listeners, outbound emitters
+
+│       │   └── aiCompiler.ts          # /api/ai/diagram caller, local fallback & layered Fabric layout engine
+
+│       ├── utils/
+
+│       │   ├── roughRenderer.ts       # Fabric prototype monkey-patch for Rough.js sketchy rendering
+
+│       │   ├── shapeLibrary.ts        # 21 Draw.io shapes + tech icon routing
+
+│       │   ├── techIcons.ts           # 48 curated simple-icons SVG paths & Architecture Card builder
+
+│       │   ├── connectors.ts          # Magnetic 4-anchor connectors, quadratic Bezier curvature & arrowheads
+
+│       │   ├── snapping.ts            # Edge & center alignment snap calculation + guide lines
+
+│       │   ├── tidyUp.ts              # Horizontal/vertical spacing auto-alignment
+
+│       │   └── templates.ts           # 3 1-click starter diagrams (Cloud, Flowchart, Sprint Retro)
+
+│       └── components/
+
+│           ├── auth/AuthPages.tsx     # Dedicated /login & /register pages + Demo Account fill
+
+│           ├── header/TopBar.tsx      # 3-slot header: Brand/Title/Workspaces | Center Dock | Account/Share/Export/Settings
+
+│           ├── toolbar/
+
+│           │   ├── FloatingDock.tsx   # Drawing tools, Draw.io panel trigger, "+ More" dropdown, AI button, Undo/Redo
+
+│           │   ├── ShapesPanel.tsx    # Searchable collapsible Draw.io + Tech icon drawer (supports drag & click)
+
+│           │   └── ContextualToolbar.tsx # Selection-aware floating toolbar (colors, strokes, typography, arrows, group)
+
+│           ├── canvas/
+
+│           │   ├── CanvasControls.tsx # Bottom-left zoom controls, reset, fit-to-screen, grid toggle
+
+│           │   ├── CanvasMinimap.tsx  # Interactive bottom-right overview minimap + drag viewfinder
+
+│           │   └── CanvasScrollbars.tsx # Virtual horizontal/vertical scroll tracks synced to Fabric viewport
+
+│           ├── collaboration/
+
+│           │   ├── RemoteCursors.tsx  # World-to-screen SVG cursor & nickname overlay
+
+│           │   ├── LaserOverlay.tsx   # RAF HTML5 2D fading laser pointer canvas (1200ms lifetime)
+
+│           │   └── FollowBanner.tsx   # Active presenter-follow banner with Esc/Stop cancel
+
+│           └── modals/
+
+│               ├── QuickStartCard.tsx # Blank-board onboarding card with 1-click templates
+
+│               ├── ShareModal.tsx     # Board invite URL copy + display nickname editor
+
+│               ├── TemplatesModal.tsx # SVG preview cards for 3 starter templates
+
+│               ├── WorkspacesModal.tsx# MongoDB-backed user boards dashboard (list/create/rename/open/delete)
+
+│               ├── AIPromptModal.tsx  # Gemini prompt textarea, Ctrl+Enter submit, preset prompts, error alert
+
+│               └── MeetingLimitModal.tsx # 1-hour lock modal & persistent read-only banner
+
+└── server/                            # Express + Socket.IO + Mongoose backend
+
+    ├── tsconfig.json                  # ES2022 / NodeNext / strict TS compiling to server/dist
+
+    └── src/
+
+        ├── index.ts                   # App bootstrap, CORS, REST endpoints, Socket.IO handlers, static dist serving
+
+        ├── types.ts                   # Shared RoomState, CanvasObjectData, WorkspaceSummary, Socket event maps
+
+        ├── db/
+
+        │   ├── connection.ts          # Env loader, normalizeMongoUri, connectDatabase, status reporting
+
+        │   └── models.ts              # UserModel, BoardModel, BoardObjectModel
+
+        ├── auth/authService.ts        # scrypt password hashing, HMAC tokens, MongoDB + JSON fallback auth
+
+        ├── socket/roomManager.ts      # RAM room hot-cache, MongoDB persistence, 5s locks, 1h timer guard, board CRUD
+
+        └── services/aiService.ts      # Gemini REST caller, Zod validation, model failover chain
+
+(Note: server/test_step4.js referenced in editor metadata does not exist on disk.)
+4. Frontend Architecture
+Routing & Component Hierarchy (client/src/App.tsx, canvasStore.ts)
+- Routing is implemented via window.history.pushState and popstate listeners in App.tsx and canvasStore.ts (/login, /register / /signup, /b/:boardId), with no external router package.
+- App keeps <BoardWorkspace visible={authRoute === 'board'} /> mounted once entered (hasEnteredBoard) using CSS display: none/block so navigating to /login and back preserves canvas state cleanly.
+State Management (canvasStore.ts)
+- Single Zustand store holds:
+  - Tool & Drawing State: activeTool, selectedFill, selectedStroke, strokeWidth, roughMode, theme, showGrid, zoom, canUndo, canRedo, hasObjects, selectedObject.
+  - Workspace & Identity: boardId, boardTitle, nickname, userColor.
+  - Auth & 1-Hour Session Timer: authRoute, authToken, authUser, guestSessionStartedAt, remainingSeconds, isEditLocked, isMeetingLimitModalOpen.
+  - Multiplayer State: isConnected, mySocketId, collaborators, remoteLocks, followingSocketId.
+  - Modals/Drawers: Share, AI Prompt, Templates, Workspaces, Shapes Library, Meeting Limit.
+- On startup, App verifies persisted collabspace_auth_token against GET /api/auth/me and runs a 1-second setInterval calling tickMeetingTimer() for unauthenticated guests.
+UI Composition & Communication
+- useFabricCanvas (useFabricCanvas.ts) owns the imperative Fabric Canvas instance (canvasRef), local undo/redo JSON snapshot stack (historyRef), viewport transform state (canvasVpt), and exposes ~30 memoized action callbacks (addDrawioShape, applyTemplate, syncAddedObjects, changeSelectedFill, tidyUp, fitToContent, exportPNG, etc.) passed down by BoardWorkspace.
+- TopBar (TopBar.tsx) uses a 3-section header:
+  - Left: Brand badge, Workspaces trigger (authUser only), editable boardTitle (debounced + blur/Enter socketService.emitBoardRename), Live/Offline indicator.
+  - Center: Renders <FloatingDock /> inline on viewports > 1180px (collapsing to row 2 below 1180px).
+  - Right: Online collaborator avatars (click to Follow), guest countdown + Login button (or unified Account dropdown), Share button, Export dropdown (PNG/SVG/Clipboard/JSON), and Settings dropdown (Sketchy style, Dark/Light theme, Dot Grid, GitHub).
+- Frontend Network Communication:
+  - REST (fetch): authService.ts, workspaceService.ts, and aiCompiler.ts attach Authorization: Bearer <token> when present.
+  - WebSocket (Socket.IO): socketService.ts updates Zustand directly for presence/locks/titles and delegates canvas geometry deltas to useFabricCanvas callbacks.
+5. Backend Architecture
+Express Server & Startup Sequence (server/src/index.ts)
+1. connectDatabase() loads .env (from cwd, ../.env, or server/.env), sanitizes reserved password characters via normalizeMongoUri, and connects Mongoose to collabspaceDB (8s selection timeout).
+2. authService.init() seeds demo@collabspace.app and merges any local .data/users.json accounts into MongoDB.
+3. Express listens on PORT (3001 default), serving REST routes, Socket.IO, and (if client/dist exists) the SPA fallback index.html.
+REST API Endpoints
+Endpoint	Auth	Validator / Handler	Responsibility
+POST /api/auth/register	Public	registerSchema (zod) -> authService.register	Hashes password (scryptSync), persists user, returns 30-day HMAC token
+POST /api/auth/login	Public	loginSchema (zod) -> authService.login	Verifies password (timingSafeEqual), issues HMAC token
+GET /api/auth/me	Bearer	requireAuthUser -> authService.getUserFromToken	Validates token and returns PublicUser
+GET /api/boards	Bearer	roomManager.listBoardsForUser	Lists up to 50 boards where user is owner or collaborator, sorted by updatedAt
+POST /api/boards	Bearer	roomManager.createBoardForUser	Generates nanoid(12) board ID, persists to boards & caches in RAM
+PATCH /api/boards/:roomId	Bearer	boardTitleSchema -> roomManager.renameBoardById	Owner-checked rename; updates MongoDB/RAM and emits board_renamed to room
+DELETE /api/boards/:roomId	Bearer	roomManager.deleteBoardForUser	Owner-checked delete across BoardModel, BoardObjectModel, and RAM
+POST /api/ai/diagram	Public	aiDiagramPromptSchema -> generateDiagramWithGemini	Calls Gemini API, validates JSON with Zod, returns { topology, model }
+GET /api/rooms/:roomId	Public	roomManager.loadOrCreateRoom	Returns room metadata (title, activeUserCount, objectCount, seqId)
+GET /health	Public	getDatabaseStatus, isGeminiConfigured	Reports server, MongoDB connection mode/name, and AI readiness
+
+
+Authentication & Authorization Flow
+- Tokens: Custom stateless <base64url(payload)>.<hmac_sha256_sig> signed with process.env.AUTH_SECRET (or a hardcoded dev fallback if unset).
+- HTTP Authorization: requireAuthUser enforces Bearer token validation for /api/auth/me and /api/boards*. Workspace PATCH / DELETE enforce ownerId === user.id (or orphan ownerId === null).
+- Socket.IO Authorization & 1-Hour Guest Guard:
+  - join_room verifies optional authToken and sets SocketSession { isAuthenticated, userId, guestStartedAt } inside roomManager.ts.
+  - Write events (board_rename, object_lock, object_transforming, object_modified, object_added, object_removed, canvas_clear) pass through guardEditPermission() -> roomManager.canSocketEdit(socket.id), which emits session_expired if an unauthenticated socket exceeds FREE_MEETING_LIMIT_MS (3,600,000 ms).
+6. Database Architecture
+Configured in connection.ts (target DB: collabspaceDB, fallback to .data/users.json + RAM when disconnected). Three Mongoose collections are defined in models.ts:
+text
++-------------------+       1 : N       +------------------------+       1 : N       +------------------------+
+
+|      users        | ----------------> |         boards         | <---------------- |     board_objects      |
+
++-------------------+   (ownerId /      +------------------------+     (boardId)     +------------------------+
+
+| userId (unique)   |   collaboratorIds)| boardId (unique, idx)  |                   | boardId (idx)          |
+
+| name              |                   | ownerId (nullable,idx) |                   | objectId               |
+
+| email (unique,idx)|                   | collaboratorIds ([idx])|                   |   unique(boardId,      |
+
+| passwordHash      |                   | title                  |                   |          objectId)     |
+
+| createdAt         |                   | seqId                  |                   | data (Mixed Fabric JSON)|
+
++-------------------+                   | objectCount            |                   | updatedAt              |
+
+                                        | createdAt, updatedAt   |                   +------------------------+
+
+                                        +------------------------+
+How Data Persists
+- Diagram Objects (including AI-generated elements): Normalized one document per Fabric object in board_objects (Schema.Types.Mixed storing id + geometry/style/connector/text fields). This avoids rewriting the entire board on single edits and prevents hitting MongoDB's 16 MB BSON document cap even with uploaded compressed images.
+- Rooms / Workspaces: High-frequency telemetry (cursor_move, laser_pointer, viewport_move, object_transforming, 5s locks) lives strictly in RAM (RoomManager.rooms). Committed mutations (saveObject, deleteObject, clearCanvas, renameBoardBySocket) update RAM immediately for real-time broadcast and fire async MongoDB upserts/deletes (persistObjectUpsert, persistBoardMeta).
+- Auto-Claiming & Mid-Session Login: If a guest sketches objects on an unowned board and then logs in (socket.emit('authenticate')), RoomManager.authenticateSocket claims ownerId and bulk-upserts all RAM objects into board_objects (persistAllObjects).
+- Cold Hydration: loadOrCreateRoom hydrates BoardModel + BoardObjectModel into RAM (using pendingLoads to deduplicate concurrent joins), while the client falls back to localStorage (collabspace_board_<boardId>) if the server room returns empty.
+7. Whiteboard Rendering Architecture
+Powered by Fabric.js 7 wrapped inside useFabricCanvas.ts:
+- Scene Graph & Interaction Modes:
+  - Single Fabric <canvas> created on mount (selection: true, preserveObjectStacking: true, stopContextMenu: true).
+  - Drag-to-size creation: On mouse:down for rectangle, circle, diamond, sticky, or arrow, creates a minimal preview shape (isDrawingShapeRef), updates bounds on mouse:move, and snaps back to select tool on mouse:up (or auto-sizes 120px/`160px` defaults on a simple click).
+  - Freehand drawing: Uses Fabric PencilBrush, assigning generated id + isRough on path:created.
+  - Inline Double-Click Text: handleDoubleClick inserts borderless IText directly at the clicked canvas point (or centered inside a double-clicked shape/group) and auto-deletes empty IText on text:editing:exited.
+  - Images: File uploads, drag-and-drop, and Ctrl+V pastes pass through compressImageDataUrl (downscales raster images > 150 KB to max 1280px WebP/JPEG at 0.84 quality) before adding a FabricImage.
+- Dual Architect / Sketchy Engine (roughRenderer.ts):
+  - initRoughPatch() monkey-patches Rect, Circle, Polygon, Triangle, Ellipse, and FabricPath prototype._render.
+  - Computes deterministic seeds via getSeedFromId(obj.id) and caches generated Rough.js Drawable objects (_roughDrawable / _roughCacheKey) so jitter stays steady across renders.
+  - Paths flagged preserveFill && !isDiagramPath bypass Rough scribbling so brand vector logos (techIcons.ts) keep crisp brand fills even in Sketchy mode.
+- Connectors, Snapping, Alignment & Viewports:
+  - Magnetic Connectors (connectors.ts): Custom Fabric Control handles (startHandle, curveHandle, endHandle) attach lines to shape top/right/bottom/left anchors (fromId/`toId`), draw quadratic Bezier curves + arrowheads, and follow shapes via updateAttachedConnectors on move/tidy-up.
+  - Alignment & Auto-Layout: snapping.ts draws 8px threshold pink guidelines during drag; tidyUp.ts spaces selected or all shapes vertically or horizontally.
+  - Viewport Overlays: Dot grid background CSS transforms (canvasVpt + zoom), CanvasMinimap.tsx, CanvasScrollbars.tsx, and CanvasControls.tsx.
+  - Shapes & Icons: shapeLibrary.ts + techIcons.ts provide 21 Draw.io shapes and 48 tree-shaken simple-icons Architecture Cards.
+8. Real-Time Collaboration Architecture
+Implemented over Socket.IO (maxHttpBufferSize: 5 MB, pingInterval: 10s, pingTimeout: 5s) connecting socketService.ts to server/src/index.ts:
+Feature	Mechanism	Throttle / TTL
+Room Lifecycle	join_room -> server hydrates room -> replies room_init (users, locks, objects, title, yourSocketId) -> broadcasts user_joined	On connect / board switch
+Remote Cursors	World coords emitted via cursor_move -> cursor_update -> CSS translate3d transform in RemoteCursors.tsx	30 ms client throttle
+Laser Pointer	laser_pointer broadcast -> 60fps requestAnimationFrame fading glowing trail on dedicated overlay LaserOverlay.tsx	16 ms throttle, 1200 ms decay
+Follow Me Mode	Clicking a user avatar sets followingSocketId; presenter streams viewport_move -> user_viewport updates follower's viewportTransform	40 ms client throttle
+Object Drag Lock	Selecting emits object_lock -> roomManager.acquireLock sets lock if unlocked/expired -> broadcasts object_locked; object_unlock or disconnect clears	5000 ms TTL
+Live Transform & Commit	Dragging streams object_transforming; mouseup / style / text exit / delete commits object_added, object_modified, object_removed with monotonic seqId	30 ms drag throttle; unthrottled commits
+Board Title Sync	Debounced board_rename persists title to MongoDB & emits board_renamed	500 ms debounce + blur/Enter
+
+
+9. Gemini AI Integration
+Here are the exact verified answers to all 13 points:
+1. Where Gemini API is configured:
+   - Server-side in server/src/services/aiService.ts, reading process.env.GEMINI_API_KEY (and optional process.env.GEMINI_MODEL) loaded from root .env via connection.ts. No Gemini SDK is installed; it uses Node's native fetch directly against generativelanguage.googleapis.com/v1beta/models/<model>:generateContent.
+2. Which Gemini model is used:
+   - Defined in GEMINI_ATTEMPTS (aiService.ts): optional GEMINI_MODEL first, then:
+     1. gemini-3-flash-preview (thinkingBudget: 0, 22s timeout)
+     2. gemini-flash-lite-latest (no thinkingConfig, 18s timeout)
+     3. gemini-flash-latest (thinkingBudget: 0, 18s timeout)
+3. Which backend route triggers AI operations:
+   - POST /api/ai/diagram in server/src/index.ts (validated by aiDiagramPromptSchema: trimmed string, 3–800 chars). GET /health also reports { provider: 'gemini', configured: boolean }.
+4. How prompts are constructed and sent:
+   - callGeminiModel sends systemInstruction (SYSTEM_INSTRUCTION instructing a Principal Solutions Architect persona to output 9–14 nodes across 4–6 layers, 3–4 zones, and 10–18 edges) + contents user prompt ("Design a medium-level, detailed diagram ... for: ${prompt}") + generationConfig (temperature: 0.45, maxOutputTokens: 4096, responseMimeType: 'application/json', responseSchema: GEMINI_RESPONSE_SCHEMA).
+5. What information is provided as context:
+   - Only the static SYSTEM_INSTRUCTION (role rules, allowed shape/tech card IDs VALID_SHAPES, layout layer/`order` & zones instructions) and the user's raw prompt string. Zero existing canvas objects, board title, or prior conversation history are sent.
+6. How responses are received and processed:
+   - callGeminiModel extracts candidates[0].content.parts[0].text, calls JSON.parse(...), validates against Zod aiTopologySchema (min 1, max 24 nodes; max 45 edges; max 6 zones), replaces unknown kind values with 'rect', and strips edges referencing nonexistent or self-looping node IDs.
+7. Format returned by Gemini:
+   - Strict structured JSON enforced by both responseMimeType: 'application/json' and responseSchema: GEMINI_RESPONSE_SCHEMA, matching { title, direction: 'LR' | 'TB', zones, nodes, edges }.
+8. How generated designs become whiteboard elements:
+   - compileAndInjectDiagram computes coordinates and constructs native Fabric objects via buildDiagramNode:
+     - tech-* kinds -> createDrawioShape -> createTechArchitectureCard (rounded card Group with brand SVG Path, badge, bold label, optional sublabel)
+     - Draw.io icon kinds (browser, database, server, cloud, user-*, etc.) -> createDrawioShape + separate IText label/sublabel below
+     - diamond, terminator, circle, rect -> Group containing colored vector geometry + Textbox
+     - zones -> dashed backdrop Rect + uppercase IText header
+     - edges -> magnetic createSmartConnector lines + pill-backed midpoint IText labels
+9. How positions, dimensions, shapes, colors, text, and connections are decided:
+   - Shapes, labels, sublabels, tones, layers, orders, zone groupings, and edge links are chosen semantically by Gemini.
+   - Exact pixel (x, y) coordinates, dimensions, RGB hex fills/strokes (TONE_PALETTE), anchor sides (top/right/bottom/left), and skip-layer/backward Bezier curvatures are calculated deterministically on the client in aiCompiler.ts (LR: 285px X tiers, 178px Y spacing; TB: 205px Y tiers, 250px X spacing).
+10. How generated elements are displayed on the canvas:
+    - Added directly to the active Fabric Canvas in layer order (zones -> title -> nodes -> connectors -> edge labels), followed by requestAnimationFrame(() => fitToContent(1)) in App.tsx to frame the diagram inside the viewport.
+11. Modify existing vs create new only:
+    - Create new only. Because Gemini receives zero existing canvas state and compileAndInjectDiagram always places a fresh diagram around the current viewport center, AI cannot edit, refactor, connect to, or delete existing shapes on the board.
+12. Error, timeout, and rate-limit handling:
+    - Each attempt enforces AbortSignal.timeout(attempt.timeoutMs) (22s / 18s).
+    - On HTTP 400, 404, 429, 503, or 504 timeout, generateDiagramWithGemini automatically fails over to the next entry in GEMINI_ATTEMPTS.
+    - If GEMINI_API_KEY is missing (503 AI_NOT_CONFIGURED) or the server is offline (TypeError), client generateDiagramFromPrompt falls back to the local 3-pattern parsePromptToTopology. Other errors (429/`502`/`400`) show inline in AIPromptModal.tsx.
+13. Token usage tracking:
+    - Not implemented. callGeminiModel ignores payload.usageMetadata, and there are no token counters or usage logs in MongoDB or server logs.
+10. Complete AI Generation Workflow (Verified Against Code)
+text
+[User types prompt in AIPromptModal]
+
+        |  (Ctrl+Enter / Generate click -> App.handleGenerateAIDiagram)
+
+        v
+
+[aiCompiler.generateDiagramFromPrompt] -- POST /api/ai/diagram --> [Express aiDiagramPromptSchema (zod)]
+
+        ^                                                                   |
+
+        | (If 503/offline: local parsePromptToTopology fallback)            v
+
+        |                                                       [aiService.generateDiagramWithGemini]
+
+        |                                                                   |  (Tries GEMINI_ATTEMPTS w/ AbortSignal timeout)
+
+        |                                                                   v
+
+        |                                                       [Google Gemini API v1beta] (structured JSON schema)
+
+        |                                                                   |
+
+        | <--------- HTTP 200 { topology, model } <------------ [Zod aiTopologySchema validation + sanitize]
+
+        v
+
+[aiCompiler.compileAndInjectDiagram]
+
+  -> Computes (layer, order) positions, draws Zones -> Title -> Nodes/TechCards -> Magnetic Connectors
+
+  -> Calls canvas.add(obj) for every created FabricObject  <-- *Triggers canvas.on('object:added') emit #1*
+
+        |
+
+        v
+
+[App.tsx -> useFabricCanvas.syncAddedObjects(created)]
+
+  -> Saves Undo history + localStorage snapshot
+
+  -> Emits socketService.emitObjectAdded(...)             <-- *Emits object_added #2 (duplicate)*
+
+  -> Calls requestAnimationFrame(() => fitToContent(1))
+
+        |
+
+        v
+
+[Socket.IO Server (index.ts)]
+
+  -> guardEditPermission() checks 1h guest timer
+
+  -> roomManager.saveObject(): updates RAM + seqId, async upserts BoardObjectModel & BoardModel (collabspaceDB)
+
+  -> Broadcasts object_added to peer sockets -> Remote clients enliven objects onto their Fabric canvases
+
+Key Verified Differences vs Idealized Flow:
+1. The AI backend endpoint does not write to MongoDB and has no boardId; persistence happens only after the client compiles Fabric objects and emits object_added over Socket.IO.
+2. object_added is currently emitted twice per AI object (once automatically by canvas.on('object:added') inside compileAndInjectDiagram, and again explicitly inside syncAddedObjects), causing redundant MongoDB updateOne writes and seqId increments.
+3. Because zones, headings, extraLabels, and edge IText labels are separate ungrouped Fabric objects, users can drag zone backdrops away from nodes individually unless grouped or locked.
+11. Important Files and Functions
+Layer	File	Critical Symbols / Functions
+App Shell	client/src/App.tsx	App, BoardWorkspace, handleGenerateAIDiagram
+State Store	client/src/store/canvasStore.ts	useCanvasStore, switchBoard, setAuthSession, logout, tickMeetingTimer
+Canvas Engine	client/src/hooks/useFabricCanvas.ts	useFabricCanvas, compressImageDataUrl, applyStylePropertyToObject, saveHistory, undo, redo, fitToContent, syncAddedObjects
+Sketch Engine	client/src/utils/roughRenderer.ts	initRoughPatch, getSeedFromId, renderRoughConnector
+Shapes & Tech Icons	client/src/utils/shapeLibrary.ts, techIcons.ts	DRAWIO_SHAPES, createDrawioShape, TECH_ICONS, createTechArchitectureCard
+Connectors & Snap	client/src/utils/connectors.ts, snapping.ts, tidyUp.ts	createSmartConnector, attachArrowHead, updateAttachedConnectors, handleObjectSnapping, tidyUpCanvasObjects
+Client Services	socketService.ts, aiCompiler.ts, workspaceService.ts	SocketService, generateDiagramFromPrompt, compileAndInjectDiagram, fetchWorkspacesRequest
+Server Core	server/src/index.ts, roomManager.ts	startServer, requireAuthUser, RoomManager, loadOrCreateRoom, saveObject, canSocketEdit
+Server DB & Auth	connection.ts, models.ts, authService.ts	connectDatabase, normalizeMongoUri, UserModel, BoardModel, BoardObjectModel, AuthService
+Server AI	server/src/services/aiService.ts	generateDiagramWithGemini, callGeminiModel, aiTopologySchema
+
+
+12. Existing Strengths
+1. Clean Separation of Hot Telemetry vs Committed Persistence: Real-time cursors, laser trails, viewport follow, and drag locks run purely in RAM/WebSockets with zero DB overhead, while committed objects normalize into board_objects to avoid the 16 MB BSON cap.
+2. Resilient MongoDB URI Sanitizer & Graceful Fallback: normalizeMongoUri safely URL-encodes special password symbols (@, etc.), and auth/rooms degrade gracefully to JSON/RAM when DB is disconnected.
+3. Zero-CDN Vector Brand Library: 48 tree-shaken simple-icons paths render cleanly in Fabric without CORS taint errors during PNG/SVG/clipboard export and compress minimal JSON in MongoDB.
+4. Deterministic Sketch Rendering & Client Image Compression: getSeedFromId eliminates Rough.js frame flicker, while compressImageDataUrl shrinks > 150 KB uploaded photos before DB/Socket sync.
+5. Structured AI Output Validation & Failover: Gemini responseSchema + server zod sanitization + per-model thinkingConfig awareness (GEMINI_ATTEMPTS) with automatic 503/`429`/`504`/`400` failover prevents raw-text parsing failures.
+13. Confirmed Problems (Verified in Code)
+Collaboration, Sync & Canvas Bugs
+1. Double object_added emissions on creation: canvas.on('object:added') (useFabricCanvas.ts) emits object_added, AND handleMouseUp, syncAddedObjects, addImageFromURL, duplicateSelected, groupSelected, and ungroupSelected call socketService.emitObjectAdded(...) again -> duplicates room.seqId bumps and MongoDB writes.
+2. Remote Group mutations fail to update child text/fills: socketService.onRemoteObjectModified (useFabricCanvas.ts) runs existing.set(objData) directly. On Fabric Groups (Sticky Notes, AI Nodes, Tech Cards, Draw.io Shapes), this does not re-hydrate modified inner Textbox text or child fill/stroke changes on collaborator screens.
+3. Undo / Redo & Arrow-Key Nudge are local-only: undo / redo (useFabricCanvas.ts) load local JSON snapshots without syncing diffs to Socket.IO/MongoDB; arrow-key nudging (lines 1483–1518) updates localStorage via saveHistory() but never emits object_modified.
+4. Partial serialization in Duplicate / Group / Ungroup: useFabricCanvas.ts emits abbreviated attribute arrays instead of CUSTOM_SERIALIZE_PROPS (dropping isCompoundShape, preserveFill, fontFamily, etc.), and ungroupSelected permits breaking apart isCompoundShape cards/diamonds into raw internal primitives.
+5. Minimap & Scrollbar bounding-box offset for centered objects: CanvasMinimap.tsx and CanvasScrollbars.tsx assume originX: 'left' (obj.left + width), shifting center-anchored AI nodes, Tech Cards, and Draw.io shapes down-right in the minimap/scrollbars.
+6. Duplicate image upload listeners / missing drop cleanup?: On boardId change, handleObjectMoving locks aren't invalidated if a deleted workspace still had open sockets (deleteBoardForUser doesn't notify/disconnect active room sockets).
+Security, Validation & Quota Gaps
+7. Unrestricted CORS fallback in production: corsOriginHandler ends with return callback(null, true), allowing any origin in production regardless of allowedOrigins.
+8. Unauthenticated & Unthrottled /api/ai/diagram: Anyone on the internet can hit POST /api/ai/diagram repeatedly with no rate limit or quota guard, exhausting GEMINI_API_KEY free-tier limits.
+9. Spoofable Guest 1-Hour Timer: roomManager.ts trusts client-supplied guestStartedAt as long as <= Date.now(), so clearing localStorage or reconnecting with a new timestamp resets the 1-hour limit.
+10. No Board-Level Access Control: Knowing any roomId grants full read/write via WebSockets and GET /api/rooms/:roomId; AUTH_SECRET also falls back to a known static string if unset on deployment.
+AI Integration Gaps
+11. No Existing-Canvas Context (Cannot Edit/Extend Boards): Gemini sees only the prompt string, never current board objects.
+12. Zero Token/Quota Metering: usageMetadata from Gemini is discarded.
+13. Simple Layered Grid Only: No edge-crossing minimization (barycenter ordering), no orthogonal obstacle avoidance, and fixed midpoint edge labels can overlap when multiple lines share a corridor.
+14. Potential Improvements
+Area	Improvement	Impact
+AI Editing & Context	Send summarized JSON of existing canvas nodes (id, label, kind, x, y) or currently selected objects to Gemini so prompts like "Add a Redis cache between API and MongoDB" modify/extend rather than overwrite/ignore existing work	High
+AI Layout & Edge Routing	Add lightweight Dagre / ELKjs (elkjs or custom Sugiyama layer crossing minimization + orthogonal polyline routing) in aiCompiler.ts, and place zone backdrops in a non-draggable or grouped sub-layer	High
+AI Cost & Quota Control	Log Gemini usageMetadata tokens, add express-rate-limit on /api/ai/diagram and /api/auth/*, and enforce daily AI quotas per user/IP	High
+Sync & Undo Integrity	Remove redundant emitObjectAdded calls (use a single clean emission path), emit deltas on Undo/Redo and arrow-key nudges, re-enliven Groups in onRemoteObjectModified, and block ungroupSelected on isCompoundShape	High
+Frontend Bundle Split	Client bundle is 856.07 kB (264.70 kB gzip); lazy-load ShapesPanel / techIcons (React.lazy) and auth/modals so initial page load drops dramatically	Medium
+Server Memory & Security	Enforce allowedOrigins strictly in production CORS, move guestStartedAt enforcement server-side (e.g. keyed by IP/signed guest cookie), add room-idle RAM eviction timer even when objects.length > 0 once DB-persisted, and notify room sockets on DELETE /api/boards/:roomId	High
+Canvas Overlays Accuracy	Update CanvasMinimap and CanvasScrollbars to respect originX === 'center' / originY === 'center' just like fitToContent	Low
+
+
+15. Recommended Production-Level Architecture
+Keeping your existing React + Fabric.js + Express + Socket.IO + MongoDB stack intact, a production-ready upgrade path requires focused incremental additions rather than a rewrite:
+text
+                        [ Cloud / CDN / HTTPS Edge ]
+
+                                     |
+
+        +----------------------------+----------------------------+
+
+        | REST APIs (Express + Zod + RateLimiter)                 | WebSockets (Socket.IO)
+
+        v                                                         v
+
++------------------------------+                        +------------------------------+
+
+| Auth & Board Guard Middleware|                        | RoomManager + Sync Engine    |
+
+| - Require AUTH_SECRET in prod|                        | - Server-enforced guest TTL  |
+
+| - Board Visibility ACL       |                        | - Idle RAM eviction -> DB    |
+
+|   (Public Link / Private)    |                        | - Re-enliven Group deltas    |
+
++------------------------------+                        +------------------------------+
+
+        |                                                         |
+
+        +---> [ AI Orchestrator Service (aiService.ts) ]          |
+
+        |       - Optional serialized Canvas Context              |
+
+        |       - Gemini structured JSON + Zod validation         |
+
+        |       - usageMetadata token logging -> MongoDB          |
+
+        |       - Per-user / per-IP rate limiting                 |
+
+        |                                                         |
+
+        +------------------------+--------------------------------+
+
+                                 v
+
+                [ MongoDB Atlas (collabspaceDB) ]
+
+                  - users (scrypt hashes, quotas)
+
+                  - boards (ownerId, sharing ACL, title, seqId)
+
+                  - board_objects (normalized per-shape JSON)
+
+                  - ai_usage_logs (optional token/cost audit)
+
+I now have a complete picture of CollabSpace end-to-end and will wait for your next instructions on which fixes or advanced AI features you want to prioritize first!
