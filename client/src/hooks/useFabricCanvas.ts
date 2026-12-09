@@ -276,9 +276,6 @@ function removeCanvasObjects(canvas: Canvas, targets: FabricObject[]) {
 
   targets.forEach((obj: any) => {
     canvas.remove(obj);
-    if (obj?.id) {
-      socketService.emitObjectRemoved(obj.id);
-    }
   });
 }
 
@@ -402,6 +399,17 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
   // Guard against echo loops when receiving remote changes
   const isRemoteMutationRef = useRef<boolean>(false);
+  const remoteMutationDepthRef = useRef<number>(0);
+  const withRemoteMutation = useCallback((fn: () => void) => {
+    remoteMutationDepthRef.current += 1;
+    isRemoteMutationRef.current = true;
+    try {
+      fn();
+    } finally {
+      remoteMutationDepthRef.current = Math.max(0, remoteMutationDepthRef.current - 1);
+      isRemoteMutationRef.current = remoteMutationDepthRef.current > 0;
+    }
+  }, []);
   const cursorThrottleRef = useRef<number>(0);
   const transformThrottleRef = useRef<number>(0);
   const currentLockedIdRef = useRef<string | null>(null);
@@ -505,6 +513,58 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     }
   }, [setUndoRedoState, setHasObjects]);
 
+  const applyHistoryState = useCallback(async (targetState: string) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const prevSerialized = new Map<string, string>();
+    canvas.getObjects().forEach((o: any) => {
+      if (o.id && !o.isGuideline && !o.isAnchorPoint) {
+        prevSerialized.set(o.id, JSON.stringify(o.toObject(CUSTOM_SERIALIZE_PROPS)));
+      }
+    });
+
+    remoteMutationDepthRef.current += 1;
+    isRemoteMutationRef.current = true;
+    try {
+      await canvas.loadFromJSON(JSON.parse(targetState));
+      rehydrateConnectors(canvas);
+      canvas.requestRenderAll();
+    } finally {
+      remoteMutationDepthRef.current = Math.max(0, remoteMutationDepthRef.current - 1);
+      isRemoteMutationRef.current = remoteMutationDepthRef.current > 0;
+    }
+
+    const nextIds = new Set<string>();
+    canvas.getObjects().forEach((o: any) => {
+      if (!o.id || o.isGuideline || o.isAnchorPoint) return;
+      nextIds.add(o.id);
+      const serializedObj = o.toObject(CUSTOM_SERIALIZE_PROPS);
+      const serializedJson = JSON.stringify(serializedObj);
+      const prevJson = prevSerialized.get(o.id);
+      if (!prevJson) {
+        socketService.emitObjectAdded(serializedObj);
+      } else if (prevJson !== serializedJson) {
+        socketService.emitObjectModified(serializedObj);
+      }
+    });
+    prevSerialized.forEach((_val, prevId) => {
+      if (!nextIds.has(prevId)) {
+        socketService.emitObjectRemoved(prevId);
+      }
+    });
+
+    setUndoRedoState(
+      historyIndexRef.current > 0,
+      historyIndexRef.current < historyRef.current.length - 1
+    );
+    setHasObjects(canvas.getObjects().length > 0);
+    try {
+      localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [setUndoRedoState, setHasObjects]);
+
   // Undo function
   const undo = useCallback(async () => {
     if (blockIfLocked()) return;
@@ -513,22 +573,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     historyIndexRef.current -= 1;
     const targetState = historyRef.current[historyIndexRef.current];
     if (targetState) {
-      await canvasRef.current.loadFromJSON(JSON.parse(targetState));
-      rehydrateConnectors(canvasRef.current);
-      canvasRef.current.requestRenderAll();
-      setUndoRedoState(
-        historyIndexRef.current > 0,
-        historyIndexRef.current < historyRef.current.length - 1
-      );
-      setHasObjects(canvasRef.current.getObjects().length > 0);
-      try {
-        localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
-      } catch {
-        // Ignore storage quota errors
-      }
+      await applyHistoryState(targetState);
     }
     isUndoRedoActionRef.current = false;
-  }, [setUndoRedoState, setHasObjects, blockIfLocked]);
+  }, [blockIfLocked, applyHistoryState]);
 
   // Redo function
   const redo = useCallback(async () => {
@@ -538,22 +586,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     historyIndexRef.current += 1;
     const targetState = historyRef.current[historyIndexRef.current];
     if (targetState) {
-      await canvasRef.current.loadFromJSON(JSON.parse(targetState));
-      rehydrateConnectors(canvasRef.current);
-      canvasRef.current.requestRenderAll();
-      setUndoRedoState(
-        historyIndexRef.current > 0,
-        historyIndexRef.current < historyRef.current.length - 1
-      );
-      setHasObjects(canvasRef.current.getObjects().length > 0);
-      try {
-        localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
-      } catch {
-        // Ignore storage quota errors
-      }
+      await applyHistoryState(targetState);
     }
     isUndoRedoActionRef.current = false;
-  }, [setUndoRedoState, setHasObjects, blockIfLocked]);
+  }, [blockIfLocked, applyHistoryState]);
 
   // Connect Socket.IO on mount and reset canvas cleanly when switching workspaces
   useEffect(() => {
@@ -727,6 +763,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           hasBorders: false,
           hasControls: false,
           cursorColor: '#6366f1',
+          _isDrawingPreview: true,
         } as any);
         canvas.add(inlineText);
         canvas.setActiveObject(inlineText);
@@ -846,6 +883,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
 
         if (shape) {
+          (shape as any)._isDrawingPreview = true;
           canvas.add(shape);
           currentDrawingObjectRef.current = shape;
           canvas.requestRenderAll();
@@ -1080,8 +1118,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           canvas.add(stickyGroup);
           canvas.setActiveObject(stickyGroup);
           saveHistory();
-          socketService.emitObjectAdded((stickyGroup as any).toObject(CUSTOM_SERIALIZE_PROPS));
         } else {
+          delete (currentObj as any)._isDrawingPreview;
           canvas.setActiveObject(currentObj);
           saveHistory();
           socketService.emitObjectAdded(
@@ -1365,16 +1403,38 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     canvas.on('object:added', (e) => {
       setHasObjects(canvas.getObjects().length > 0);
-      if (!isRemoteMutationRef.current && e.target && (e.target as any).id) {
+      if (
+        !isRemoteMutationRef.current &&
+        e.target &&
+        (e.target as any).id &&
+        !(e.target as any)._isDrawingPreview
+      ) {
         const serialized = (e.target as any).toObject(CUSTOM_SERIALIZE_PROPS);
         socketService.emitObjectAdded(serialized);
       }
     });
 
+    canvas.on('path:created' as any, (e: any) => {
+      const pathObj = e?.path;
+      if (!pathObj || isRemoteMutationRef.current) return;
+      if (!pathObj.id) {
+        pathObj.set({ id: nanoid(8) });
+      }
+      pathObj.setCoords();
+      saveHistory();
+      setHasObjects(canvas.getObjects().length > 0);
+      socketService.emitObjectAdded(pathObj.toObject(CUSTOM_SERIALIZE_PROPS));
+    });
+
     canvas.on('object:removed', (e) => {
       setHasObjects(canvas.getObjects().length > 0);
       setSelectedObject(null);
-      if (!isRemoteMutationRef.current && e.target && (e.target as any).id) {
+      if (
+        !isRemoteMutationRef.current &&
+        e.target &&
+        (e.target as any).id &&
+        !(e.target as any)._isDrawingPreview
+      ) {
         socketService.emitObjectRemoved((e.target as any).id);
       }
     });
@@ -1410,7 +1470,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       if (!isRemoteMutationRef.current) {
         const syncTarget = target.group || target;
-        socketService.emitObjectModified((syncTarget as any).toObject(CUSTOM_SERIALIZE_PROPS));
+        if ((syncTarget as any)._isDrawingPreview) {
+          delete (syncTarget as any)._isDrawingPreview;
+          socketService.emitObjectAdded((syncTarget as any).toObject(CUSTOM_SERIALIZE_PROPS));
+        } else {
+          socketService.emitObjectModified((syncTarget as any).toObject(CUSTOM_SERIALIZE_PROPS));
+        }
       }
       updateSelectionStateRef.current();
     });
@@ -1434,52 +1499,104 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
     };
 
-    socketService.onRemoteObjectModified = async (objData) => {
+    const applyRemoteObjectUpdate = async (objData: any) => {
       const existing = canvas.getObjects().find((o: any) => o.id === objData.id);
-      isRemoteMutationRef.current = true;
-      if (existing) {
-        existing.set(objData);
-        if (isEditLockedRef.current) {
-          existing.set({ selectable: false, evented: false });
-        }
-        existing.setCoords();
-        if ((objData as any).isConnector) {
-          attachArrowHead(existing as Line);
-        }
-        updateAttachedConnectors(existing, canvas);
-      } else {
+      if (!existing) {
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
           if ((objData as any).isConnector) {
             attachArrowHead(enlivened as Line);
           }
-          if (isEditLockedRef.current) {
-            (enlivened as FabricObject).set({ selectable: false, evented: false });
+          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
+            (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
           }
-          canvas.add(enlivened as FabricObject);
+          withRemoteMutation(() => {
+            if (!canvas.getObjects().some((o: any) => o.id === objData.id)) {
+              canvas.add(enlivened as FabricObject);
+            }
+          });
         }
+        canvas.requestRenderAll();
+        setHasObjects(canvas.getObjects().length > 0);
+        return;
+      }
+
+      const isGroupPayload =
+        existing.type === 'group' || String(objData.type || '').toLowerCase() === 'group';
+
+      if (isGroupPayload) {
+        const [enlivened] = await util.enlivenObjects([objData]);
+        if (enlivened) {
+          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
+            (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
+          }
+          withRemoteMutation(() => {
+            const stackIndex = canvas.getObjects().indexOf(existing);
+            canvas.remove(existing);
+            if (stackIndex >= 0 && typeof (canvas as any).insertAt === 'function') {
+              (canvas as any).insertAt(stackIndex, enlivened as FabricObject);
+            } else {
+              canvas.add(enlivened as FabricObject);
+            }
+            (enlivened as FabricObject).setCoords();
+            updateAttachedConnectors(enlivened as FabricObject, canvas);
+          });
+        }
+      } else {
+        withRemoteMutation(() => {
+          existing.set(objData);
+          if (Array.isArray(objData.points) && typeof (existing as any).setDimensions === 'function') {
+            (existing as any).setDimensions();
+          }
+          if (isTextObject(existing) && typeof (existing as any).initDimensions === 'function') {
+            (existing as any).initDimensions();
+          }
+          (existing as any)._roughDrawable = null;
+          (existing as any)._roughDrawables = null;
+          (existing as any)._roughCacheKey = null;
+          existing.set('dirty', true);
+          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
+            existing.set({ selectable: false, evented: !isEditLockedRef.current });
+          }
+          existing.setCoords();
+          if ((objData as any).isConnector) {
+            attachArrowHead(existing as Line);
+          }
+          updateAttachedConnectors(existing, canvas);
+        });
       }
       canvas.requestRenderAll();
-      isRemoteMutationRef.current = false;
       setHasObjects(canvas.getObjects().length > 0);
+    };
+
+    socketService.onRemoteObjectModified = async (objData) => {
+      await applyRemoteObjectUpdate(objData);
     };
 
     socketService.onRemoteObjectAdded = async (objData) => {
       const existing = canvas.getObjects().find((o: any) => o.id === objData.id);
-      if (existing) return;
-      isRemoteMutationRef.current = true;
+      if (existing) {
+        // Reconcile if a creator later sends updated finalized properties for the same ID
+        if (currentLockedIdRef.current !== objData.id) {
+          await applyRemoteObjectUpdate(objData);
+        }
+        return;
+      }
       const [enlivened] = await util.enlivenObjects([objData]);
       if (enlivened) {
         if ((objData as any).isConnector) {
           attachArrowHead(enlivened as Line);
         }
-        if (isEditLockedRef.current) {
-          (enlivened as FabricObject).set({ selectable: false, evented: false });
+        if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
+          (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
         }
-        canvas.add(enlivened as FabricObject);
+        withRemoteMutation(() => {
+          if (!canvas.getObjects().some((o: any) => o.id === objData.id)) {
+            canvas.add(enlivened as FabricObject);
+          }
+        });
         canvas.requestRenderAll();
       }
-      isRemoteMutationRef.current = false;
       setHasObjects(canvas.getObjects().length > 0);
     };
 
@@ -2093,7 +2210,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(rect);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((rect as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -2118,7 +2234,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(circle);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((circle as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -2150,7 +2265,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(diamond);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((diamond as any).toObject(CUSTOM_SERIALIZE_PROPS));
     setActiveTool('select');
   }, [selectedFill, selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -2225,7 +2339,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(stickyGroup);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((stickyGroup as any).toObject(['id', 'name', 'shadow', 'rx', 'ry']));
     setActiveTool('select');
   }, [selectedFill, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -2308,7 +2421,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(connector);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded((connector as any).toObject(['id', 'name', 'isConnector', 'fromId', 'toId', 'fromAnchor', 'toAnchor']));
     setActiveTool('select');
   }, [selectedStroke, strokeWidth, getCanvasCenter, saveHistory, setActiveTool]);
 
@@ -2513,7 +2625,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         } as any);
         canvas.add(cloned);
         clonedObjects.push(cloned);
-        socketService.emitObjectAdded(cloned.toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'isCurved', 'curvature', 'arrowhead']));
       }
       canvas.discardActiveObject();
       const sel = new ActiveSelection(clonedObjects, { canvas });
@@ -2535,7 +2646,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(cloned);
     canvas.requestRenderAll();
     saveHistory();
-    socketService.emitObjectAdded(cloned.toObject(['id', 'name', 'shadow', 'rx', 'ry']));
   }, [saveHistory]);
 
   // Group Multi-Selected Objects (Ctrl+G)
@@ -2565,13 +2675,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(group);
     canvas.requestRenderAll();
     saveHistory();
-
-    objects.forEach((obj) => {
-      if ((obj as any).id) {
-        socketService.emitObjectRemoved((obj as any).id);
-      }
-    });
-    socketService.emitObjectAdded((group as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'subTargetCheck']));
     updateSelectionStateRef.current();
   }, [saveHistory]);
 
@@ -2584,7 +2687,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     if (!active || active.type !== 'group' || (active as any).isSticky) return;
 
     const group = active as Group;
-    const groupId = (group as any).id;
     const objects = [...group.getObjects()];
     if (objects.length === 0) return;
 
@@ -2598,13 +2700,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.setActiveObject(sel);
     canvas.requestRenderAll();
     saveHistory();
-
-    if (groupId) {
-      socketService.emitObjectRemoved(groupId);
-    }
-    objects.forEach((obj) => {
-      socketService.emitObjectAdded(obj.toObject(['id', 'name', 'shadow', 'rx', 'ry', 'strokeDashArray', 'strokeWidth', 'isConnector', 'isCurved', 'curvature', 'arrowhead']));
-    });
     updateSelectionStateRef.current();
   }, [saveHistory]);
 
@@ -2871,7 +2966,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.setActiveObject(img);
       canvas.requestRenderAll();
       saveHistory();
-      socketService.emitObjectAdded((img as any).toObject(['id', 'name', 'shadow', 'rx', 'ry', 'src']));
       setHasObjects(true);
     } catch (err) {
       console.error('Failed to load image into canvas:', err);
