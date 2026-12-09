@@ -26,6 +26,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
   const showGrid = useCanvasStore((state) => state.showGrid);
   const zoom = useCanvasStore((state) => state.zoom);
   const isEditLocked = useCanvasStore((state) => state.isEditLocked);
+  const isTimerLocked = useCanvasStore((state) => state.isTimerLocked);
   const setIsMeetingLimitModalOpen = useCanvasStore((state) => state.setIsMeetingLimitModalOpen);
 
   const {
@@ -73,7 +74,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
   const handleGenerateAIDiagram = useCallback(
     async (prompt: string) => {
       if (isEditLocked) {
-        setIsMeetingLimitModalOpen(true);
+        if (isTimerLocked) setIsMeetingLimitModalOpen(true);
         return;
       }
       if (!canvasRef.current) return;
@@ -82,7 +83,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       syncAddedObjects(created);
       requestAnimationFrame(() => fitToContent(1));
     },
-    [canvasRef, fitToContent, isEditLocked, setIsMeetingLimitModalOpen, syncAddedObjects]
+    [canvasRef, fitToContent, isEditLocked, isTimerLocked, setIsMeetingLimitModalOpen, syncAddedObjects]
   );
 
   // Dynamic grid style synchronized with viewport panning

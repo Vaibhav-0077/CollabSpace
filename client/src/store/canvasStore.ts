@@ -26,6 +26,8 @@ export interface CollaboratorInfo {
   color: string;
   x: number;
   y: number;
+  isHost?: boolean;
+  canEdit?: boolean;
 }
 
 export interface RemoteLockInfo {
@@ -59,12 +61,16 @@ interface CanvasStoreState {
   isShapesPanelOpen: boolean;
   selectedObject: SelectedObjectState | null;
 
-  // Auth, Routing & 1-Hour Meeting Timer Limit
+  // Auth, Routing, Host Permissions & 1-Hour Meeting Timer Limit
+  clientId: string;
   authRoute: AuthRoute;
   authToken: string | null;
   authUser: AuthUser | null;
   guestSessionStartedAt: number;
   remainingSeconds: number;
+  isTimerLocked: boolean;
+  canEditBoard: boolean;
+  isRoomHost: boolean;
   isEditLocked: boolean;
   isMeetingLimitModalOpen: boolean;
 
@@ -121,6 +127,8 @@ interface CanvasStoreState {
   setRemoteLocks: (locks: Record<string, RemoteLockInfo>) => void;
   removeRemoteLock: (objectId: string) => void;
   setFollowingSocketId: (id: string | null) => void;
+  setRoomPermissions: (canEdit: boolean, isHost: boolean) => void;
+  updateCollaboratorPermission: (socketId: string, canEdit: boolean) => void;
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => {
@@ -170,6 +178,17 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     savedAuthUser?.name ||
     localStorage.getItem('collabspace_nickname') ||
     `Guest ${Math.floor(100 + Math.random() * 900)}`;
+
+  let clientId = '';
+  try {
+    clientId = localStorage.getItem('collabspace_client_id') || '';
+    if (!clientId) {
+      clientId = nanoid(16);
+      localStorage.setItem('collabspace_client_id', clientId);
+    }
+  } catch {
+    clientId = nanoid(16);
+  }
   const savedColor =
     localStorage.getItem('collabspace_color') ||
     RANDOM_COLORS[Math.floor(Math.random() * RANDOM_COLORS.length)];
@@ -202,11 +221,15 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     isShapesPanelOpen: false,
     selectedObject: null,
 
+    clientId,
     authRoute: initialRoute,
     authToken: savedToken,
     authUser: savedAuthUser,
     guestSessionStartedAt,
     remainingSeconds: initialRemaining,
+    isTimerLocked: initialLocked,
+    canEditBoard: true,
+    isRoomHost: true,
     isEditLocked: initialLocked,
     isMeetingLimitModalOpen: initialLocked && initialRoute === 'board',
 
@@ -263,6 +286,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         remoteLocks: {},
         followingSocketId: null,
         selectedObject: null,
+        canEditBoard: true,
+        isRoomHost: true,
+        isEditLocked: get().isTimerLocked,
         isWorkspacesModalOpen: false,
       });
     },
@@ -320,7 +346,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         authToken,
         authUser,
         nickname: authUser.name,
-        isEditLocked: false,
+        isTimerLocked: false,
+        isEditLocked: !get().canEditBoard,
         isMeetingLimitModalOpen: false,
         authRoute: 'board',
       });
@@ -333,36 +360,46 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         // Ignore storage errors
       }
       const rem = computeRemainingSeconds(get().guestSessionStartedAt);
-      const locked = rem <= 0;
+      const timerLocked = rem <= 0;
+      const locked = timerLocked || !get().canEditBoard;
       set({
         authToken: null,
         authUser: null,
         isWorkspacesModalOpen: false,
         remainingSeconds: rem,
+        isTimerLocked: timerLocked,
         isEditLocked: locked,
-        isMeetingLimitModalOpen: locked && get().authRoute === 'board',
+        isMeetingLimitModalOpen: timerLocked && get().authRoute === 'board',
       });
     },
     setIsMeetingLimitModalOpen: (isMeetingLimitModalOpen) => set({ isMeetingLimitModalOpen }),
     tickMeetingTimer: () => {
       const state = get();
       if (state.authUser) {
-        if (state.isEditLocked) {
-          set({ isEditLocked: false, isMeetingLimitModalOpen: false });
+        const expectedLock = !state.canEditBoard;
+        if (state.isTimerLocked || state.isEditLocked !== expectedLock) {
+          set({
+            isTimerLocked: false,
+            isEditLocked: expectedLock,
+            isMeetingLimitModalOpen: false,
+          });
         }
         return;
       }
       const nextRemaining = computeRemainingSeconds(state.guestSessionStartedAt);
       const justExpired = state.remainingSeconds > 0 && nextRemaining === 0;
-      const shouldLock = nextRemaining <= 0;
+      const timerLocked = nextRemaining <= 0;
+      const shouldLock = timerLocked || !state.canEditBoard;
 
       if (
         nextRemaining !== state.remainingSeconds ||
+        timerLocked !== state.isTimerLocked ||
         shouldLock !== state.isEditLocked ||
         justExpired
       ) {
         set({
           remainingSeconds: nextRemaining,
+          isTimerLocked: timerLocked,
           isEditLocked: shouldLock,
           isMeetingLimitModalOpen: justExpired ? true : state.isMeetingLimitModalOpen,
         });
@@ -380,6 +417,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       set({
         guestSessionStartedAt: expiredStart,
         remainingSeconds: 0,
+        isTimerLocked: true,
         isEditLocked: true,
         isMeetingLimitModalOpen: true,
       });
@@ -420,5 +458,25 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       return { remoteLocks: updated };
     }),
     setFollowingSocketId: (followingSocketId) => set({ followingSocketId }),
+    setRoomPermissions: (canEditBoard, isRoomHost) =>
+      set((state) => ({
+        canEditBoard,
+        isRoomHost,
+        isEditLocked: state.isTimerLocked || !canEditBoard,
+      })),
+    updateCollaboratorPermission: (socketId, canEdit) =>
+      set((state) => {
+        const updated = { ...state.collaborators };
+        if (updated[socketId]) {
+          updated[socketId] = { ...updated[socketId], canEdit };
+        }
+        const isSelf = socketId === state.mySocketId;
+        const nextCanEditBoard = isSelf ? canEdit : state.canEditBoard;
+        return {
+          collaborators: updated,
+          canEditBoard: nextCanEditBoard,
+          isEditLocked: state.isTimerLocked || !nextCanEditBoard,
+        };
+      }),
   };
 });

@@ -383,7 +383,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const blockIfLocked = useCallback(
     (openModal = true): boolean => {
       if (!isEditLockedRef.current) return false;
-      if (openModal) {
+      if (openModal && useCanvasStore.getState().isTimerLocked) {
         setIsMeetingLimitModalOpen(true);
       }
       return true;
@@ -736,6 +736,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         const color = userColor || '#ef4444';
         emitLocalLaserPoint(point.x, point.y, color);
         socketService.emitLaserPointer(Math.round(point.x), Math.round(point.y), color);
+        socketService.emitCursorMove(Math.round(point.x), Math.round(point.y));
         return;
       }
 
@@ -2099,9 +2100,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           obj.set({ selectable: true, evented: true });
         }
       });
-      canvas.selection = activeToolRef.current === 'select';
-      canvas.defaultCursor = activeToolRef.current === 'hand' ? 'grab' : 'default';
-      canvas.setCursor(canvas.defaultCursor);
+      const switchedToSelect = activeToolRef.current === 'hand';
+      if (switchedToSelect) {
+        setActiveTool('select');
+      }
+      canvas.selection = switchedToSelect || activeToolRef.current === 'select';
+      canvas.defaultCursor = 'default';
+      canvas.setCursor('default');
       canvas.requestRenderAll();
     }
   }, [isEditLocked, setSelectedObject, setActiveTool]);

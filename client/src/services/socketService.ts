@@ -49,6 +49,7 @@ class SocketService {
         color,
         authToken: authToken ?? latestState.authToken ?? undefined,
         guestStartedAt: guestStartedAt ?? latestState.guestSessionStartedAt,
+        clientId: latestState.clientId,
       });
     });
 
@@ -58,17 +59,29 @@ class SocketService {
       store.setMySocketId(null);
     });
 
-    // Room Initialization: receive current active members, title, and objects
-    this.socket.on('room_init', (data: { room: any; yourSocketId: string }) => {
-      store.setCollaborators(data.room.users || {});
-      store.setRemoteLocks(data.room.locks || {});
-      if (typeof data.room.title === 'string' && data.room.title.trim()) {
-        store.setBoardTitle(data.room.title);
+    // Room Initialization: receive current active members, title, permissions, and objects
+    this.socket.on(
+      'room_init',
+      (data: { room: any; yourSocketId: string; canEdit?: boolean; isHost?: boolean }) => {
+        store.setCollaborators(data.room.users || {});
+        store.setRemoteLocks(data.room.locks || {});
+        store.setRoomPermissions(data.canEdit ?? true, data.isHost ?? true);
+        if (typeof data.room.title === 'string' && data.room.title.trim()) {
+          store.setBoardTitle(data.room.title);
+        }
+        if (this.onRoomInitialized && data.room.objects) {
+          this.onRoomInitialized(data.room.objects);
+        }
       }
-      if (this.onRoomInitialized && data.room.objects) {
-        this.onRoomInitialized(data.room.objects);
+    );
+
+    // Collaborator edit permissions updated live by room host
+    this.socket.on(
+      'collaborator_permission_updated',
+      ({ socketId, canEdit }: { socketId: string; canEdit: boolean }) => {
+        store.updateCollaboratorPermission(socketId, canEdit);
       }
-    });
+    );
 
     // Synced Board Title updates
     this.socket.on('board_renamed', ({ title }: { title: string }) => {
@@ -163,6 +176,10 @@ class SocketService {
 
   public authenticate(authToken: string, nickname?: string) {
     this.socket?.emit('authenticate', { authToken, nickname });
+  }
+
+  public emitSetCollaboratorPermission(targetSocketId: string, canEdit: boolean) {
+    this.socket?.emit('set_collaborator_permission', { targetSocketId, canEdit });
   }
 
   public emitBoardRename(title: string) {
