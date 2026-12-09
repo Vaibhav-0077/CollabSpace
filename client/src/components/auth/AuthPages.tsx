@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Sparkles,
   LogIn,
   UserPlus,
   ArrowLeft,
@@ -127,10 +126,13 @@ export const AuthPages: React.FC = () => {
       <div className="auth-card glass-panel">
         {/* Brand Header */}
         <div className="auth-brand-row">
-          <div className="brand-icon-wrapper" style={{ width: '30px', height: '30px' }}>
-            <Sparkles size={16} />
+          <div className="auth-brand-logo-wrap">
+            <img
+              src="/collabspace-logo-full.png"
+              alt="CollabSpace — Brainstorm, Sketch, Collaborate"
+              className="auth-brand-logo-img"
+            />
           </div>
-          <span className="auth-brand-name">CollabSpace</span>
         </div>
 
         <h1 className="auth-heading">

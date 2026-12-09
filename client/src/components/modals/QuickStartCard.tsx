@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, MousePointer2, StickyNote, Share2, Cloud, GitBranch, Target, LayoutTemplate } from 'lucide-react';
+import { MousePointer2, StickyNote, Share2, Cloud, GitBranch, Target, LayoutTemplate } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import type { TemplateId } from '../../utils/templates';
 
@@ -26,9 +26,13 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
 
   return (
     <div className="quick-start-card glass-panel">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginBottom: '6px' }}>
-        <Sparkles size={20} style={{ color: '#818cf8' }} />
-        <h2 className="quick-start-title">Welcome to CollabSpace</h2>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '6px' }}>
+        <img
+          src="/collabspace-icon.png"
+          alt="CollabSpace"
+          className="quick-start-logo-img"
+        />
+        <h2 className="quick-start-title" style={{ marginBottom: 0 }}>Welcome to CollabSpace</h2>
       </div>
       <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
         Your infinite collaborative canvas. Zero login required.

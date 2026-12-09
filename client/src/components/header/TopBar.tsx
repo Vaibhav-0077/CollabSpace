@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Sparkles, 
   Share2, 
   Download, 
   Upload,
@@ -144,7 +143,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="top-bar-interactive top-bar-left">
         <div className="brand-badge">
           <div className="brand-icon-wrapper">
-            <Sparkles size={14} />
+            <img
+              src="/collabspace-icon.png"
+              alt="CollabSpace"
+              className="brand-icon-img"
+            />
           </div>
           <span className="brand-text">CollabSpace</span>
         </div>
