@@ -21,7 +21,7 @@ export const AuthPages: React.FC = () => {
     authRoute,
     navigateTo,
     setAuthSession,
-    isEditLocked,
+    isTimerLocked,
     theme,
     toggleTheme,
     showGrid,
@@ -143,7 +143,7 @@ export const AuthPages: React.FC = () => {
         </p>
 
         {/* Notice Banner if Redirected due to 1-Hour Expiration */}
-        {isEditLocked && (
+        {isTimerLocked && (
           <div className="auth-lock-notice">
             <Clock size={15} style={{ flexShrink: 0, marginTop: '1px' }} />
             <span>

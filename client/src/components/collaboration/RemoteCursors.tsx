@@ -10,8 +10,10 @@ export const RemoteCursors: React.FC<RemoteCursorsProps> = ({ canvasVpt, zoom })
   const collaborators = useCanvasStore((state) => state.collaborators);
   const mySocketId = useCanvasStore((state) => state.mySocketId);
 
-  const transX = canvasVpt ? canvasVpt[4] : 0;
-  const transY = canvasVpt ? canvasVpt[5] : 0;
+  const scaleX = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[0] : zoom;
+  const scaleY = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[3] : zoom;
+  const transX = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[4] : 0;
+  const transY = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[5] : 0;
 
   return (
     <div
@@ -29,9 +31,9 @@ export const RemoteCursors: React.FC<RemoteCursorsProps> = ({ canvasVpt, zoom })
       {Object.values(collaborators)
         .filter((user) => user.socketId !== mySocketId)
         .map((user) => {
-          // Convert world coords to screen viewport coords
-          const screenX = user.x * zoom + transX;
-          const screenY = user.y * zoom + transY;
+          // Convert world coords to screen viewport coords using exact viewportTransform
+          const screenX = user.x * scaleX + transX;
+          const screenY = user.y * scaleY + transY;
 
           return (
             <div

@@ -4,9 +4,26 @@ import { useCanvasStore } from '../../store/canvasStore';
 
 export const MeetingLimitBanner: React.FC = () => {
   const isEditLocked = useCanvasStore((s) => s.isEditLocked);
+  const canEditBoard = useCanvasStore((s) => s.canEditBoard);
+  const isTimerLocked = useCanvasStore((s) => s.isTimerLocked);
   const navigateTo = useCanvasStore((s) => s.navigateTo);
 
   if (!isEditLocked) return null;
+
+  if (!canEditBoard) {
+    return (
+      <div className="meeting-lock-banner glass-panel" role="status">
+        <div className="meeting-lock-banner-text">
+          <Eye size={14} style={{ color: '#f59e0b', flexShrink: 0 }} />
+          <span>
+            <strong>View-Only Mode</strong> — Only the workspace host can allow you to edit
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isTimerLocked) return null;
 
   return (
     <div className="meeting-lock-banner glass-panel" role="status">
@@ -33,12 +50,12 @@ export const MeetingLimitModal: React.FC = () => {
   const {
     isMeetingLimitModalOpen,
     setIsMeetingLimitModalOpen,
-    isEditLocked,
+    isTimerLocked,
     authUser,
     navigateTo,
   } = useCanvasStore();
 
-  if (!isMeetingLimitModalOpen || !isEditLocked || authUser) return null;
+  if (!isMeetingLimitModalOpen || !isTimerLocked || authUser) return null;
 
   return (
     <div className="modal-overlay" onClick={() => setIsMeetingLimitModalOpen(false)}>

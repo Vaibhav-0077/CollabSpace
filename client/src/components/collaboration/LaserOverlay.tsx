@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { socketService } from '../../services/socketService';
 
 export interface LaserPoint {
@@ -36,26 +36,12 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
   const pointsRef = useRef<LaserPoint[]>([]);
   const isLoopRunningRef = useRef<boolean>(false);
   const rafIdRef = useRef<number | null>(null);
+  const vptRef = useRef<number[]>(canvasVpt);
+  const zoomRef = useRef<number>(zoom);
+  const drawFrameRef = useRef<() => void>(() => {});
 
-  const transX = canvasVpt ? canvasVpt[4] : 0;
-  const transY = canvasVpt ? canvasVpt[5] : 0;
-
-  // Transform scene world point to screen coordinates
-  const toScreenCoords = (x: number, y: number) => {
-    return {
-      x: x * zoom + transX,
-      y: y * zoom + transY,
-    };
-  };
-
-  // Start RAF loop when new points arrive
-  const startLoopIfNeeded = () => {
-    if (isLoopRunningRef.current) return;
-    isLoopRunningRef.current = true;
-    runLoop();
-  };
-
-  const runLoop = () => {
+  // Draw one frame of all active laser trails using latest viewport transform
+  const drawFrame = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
       isLoopRunningRef.current = false;
@@ -75,12 +61,25 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
     );
 
     const dpr = window.devicePixelRatio || 1;
-    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+    const cssWidth = canvas.clientWidth || window.innerWidth;
+    const cssHeight = canvas.clientHeight || window.innerHeight;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
 
     if (pointsRef.current.length === 0) {
       isLoopRunningRef.current = false;
       return;
     }
+
+    const vpt = vptRef.current;
+    const scaleX = vpt && vpt.length >= 6 ? vpt[0] : zoomRef.current;
+    const scaleY = vpt && vpt.length >= 6 ? vpt[3] : zoomRef.current;
+    const transX = vpt && vpt.length >= 6 ? vpt[4] : 0;
+    const transY = vpt && vpt.length >= 6 ? vpt[5] : 0;
+    const toScreen = (x: number, y: number) => ({
+      x: x * scaleX + transX,
+      y: y * scaleY + transY,
+    });
 
     // Group points by emitter (local or remote socketId)
     const groupedPoints: Record<string, LaserPoint[]> = {};
@@ -109,10 +108,10 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
 
         const age = now - p2.timestamp;
         const progress = Math.min(1, Math.max(0, age / TRAIL_LIFETIME_MS));
-        const alpha = (1 - progress);
+        const alpha = 1 - progress;
 
-        const s1 = toScreenCoords(p1.x, p1.y);
-        const s2 = toScreenCoords(p2.x, p2.y);
+        const s1 = toScreen(p1.x, p1.y);
+        const s2 = toScreen(p2.x, p2.y);
 
         // Outer Neon Halo
         ctx.beginPath();
@@ -141,7 +140,7 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
       const headAge = now - head.timestamp;
       if (headAge < 600) {
         const headAlpha = 1 - headAge / 600;
-        const headScreen = toScreenCoords(head.x, head.y);
+        const headScreen = toScreen(head.x, head.y);
 
         // Outer Glow Pulse
         ctx.beginPath();
@@ -164,8 +163,18 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
     }
 
     ctx.restore();
-    rafIdRef.current = requestAnimationFrame(runLoop);
-  };
+    rafIdRef.current = requestAnimationFrame(() => drawFrameRef.current());
+  }, []);
+
+  const startLoopIfNeeded = useCallback(() => {
+    if (isLoopRunningRef.current) return;
+    isLoopRunningRef.current = true;
+    drawFrameRef.current();
+  }, []);
+
+  useEffect(() => {
+    drawFrameRef.current = drawFrame;
+  }, [drawFrame]);
 
   // Subscribe to local laser points
   useEffect(() => {
@@ -178,7 +187,7 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
     return () => {
       laserListeners.delete(handleLocalPoint);
     };
-  }, []);
+  }, [startLoopIfNeeded]);
 
   // Subscribe to remote laser points from socket
   useEffect(() => {
@@ -196,43 +205,51 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
     return () => {
       socketService.onLaserPointer = undefined;
     };
-  }, []);
+  }, [startLoopIfNeeded]);
 
-  // Handle canvas sizing for Retina / High-DPI screens
+  // Handle canvas sizing cleanly inside workspace container for Retina / High-DPI & split windows
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const parent = canvas.parentElement;
 
     const handleResize = () => {
       const dpr = window.devicePixelRatio || 1;
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const width = parent ? parent.clientWidth : window.innerWidth;
+      const height = parent ? parent.clientHeight : window.innerHeight;
+      if (width <= 0 || height <= 0) return;
 
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
 
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        ctx.scale(dpr, dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
     };
 
     handleResize();
+    let resizeObserver: ResizeObserver | null = null;
+    if (parent && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(parent);
+    }
     window.addEventListener('resize', handleResize);
     return () => {
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       if (rafIdRef.current) cancelAnimationFrame(rafIdRef.current);
     };
   }, []);
 
-  // Trigger re-render of laser points when canvas pan/zoom updates
+  // Keep viewportTransform & zoom synced into refs without restarting active animation loops
   useEffect(() => {
+    vptRef.current = canvasVpt;
+    zoomRef.current = zoom;
     if (pointsRef.current.length > 0) {
       startLoopIfNeeded();
     }
-  }, [canvasVpt, zoom]);
+  }, [canvasVpt, zoom, startLoopIfNeeded]);
 
   return (
     <canvas
@@ -242,8 +259,8 @@ export const LaserOverlay: React.FC<LaserOverlayProps> = ({ canvasVpt, zoom }) =
         position: 'absolute',
         top: 0,
         left: 0,
-        width: '100vw',
-        height: '100vh',
+        width: '100%',
+        height: '100%',
         pointerEvents: 'none',
         zIndex: 18,
       }}

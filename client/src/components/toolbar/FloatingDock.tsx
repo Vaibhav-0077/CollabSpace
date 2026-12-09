@@ -57,6 +57,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
     isShapesPanelOpen,
     toggleShapesPanel,
     isEditLocked,
+    isTimerLocked,
     setIsMeetingLimitModalOpen,
   } = useCanvasStore();
 
@@ -85,7 +86,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
 
   const handleToolSelect = (tool: ToolType) => {
     if (isEditLocked && tool !== 'hand' && tool !== 'select') {
-      setIsMeetingLimitModalOpen(true);
+      if (isTimerLocked) setIsMeetingLimitModalOpen(true);
       return;
     }
     setActiveTool(tool);
@@ -94,7 +95,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   const handleImageUploadClick = () => {
     setIsMoreMenuOpen(false);
     if (isEditLocked) {
-      setIsMeetingLimitModalOpen(true);
+      if (isTimerLocked) setIsMeetingLimitModalOpen(true);
       return;
     }
     fileInputRef.current?.click();
@@ -174,7 +175,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         className={`dock-tool-btn ${isShapesPanelOpen ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
         onClick={() => {
           if (isEditLocked) {
-            setIsMeetingLimitModalOpen(true);
+            if (isTimerLocked) setIsMeetingLimitModalOpen(true);
             return;
           }
           toggleShapesPanel();
@@ -305,7 +306,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
                 onClick={() => {
                   setIsMoreMenuOpen(false);
                   if (isEditLocked) {
-                    setIsMeetingLimitModalOpen(true);
+                    if (isTimerLocked) setIsMeetingLimitModalOpen(true);
                     return;
                   }
                   onTidyUp();
@@ -328,7 +329,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
               onClick={() => {
                 setIsMoreMenuOpen(false);
                 if (isEditLocked) {
-                  setIsMeetingLimitModalOpen(true);
+                  if (isTimerLocked) setIsMeetingLimitModalOpen(true);
                   return;
                 }
                 setIsTemplatesModalOpen(true);
@@ -351,7 +352,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         style={{ color: '#c084fc' }}
         onClick={() => {
           if (isEditLocked) {
-            setIsMeetingLimitModalOpen(true);
+            if (isTimerLocked) setIsMeetingLimitModalOpen(true);
             return;
           }
           setIsAIModalOpen(true);

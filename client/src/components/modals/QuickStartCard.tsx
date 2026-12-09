@@ -11,13 +11,14 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
   const hasObjects = useCanvasStore((state) => state.hasObjects);
   const setIsTemplatesModalOpen = useCanvasStore((state) => state.setIsTemplatesModalOpen);
   const isEditLocked = useCanvasStore((state) => state.isEditLocked);
+  const isTimerLocked = useCanvasStore((state) => state.isTimerLocked);
   const setIsMeetingLimitModalOpen = useCanvasStore((state) => state.setIsMeetingLimitModalOpen);
 
   if (hasObjects) return null;
 
   const handleTemplateClick = (id: TemplateId) => {
     if (isEditLocked) {
-      setIsMeetingLimitModalOpen(true);
+      if (isTimerLocked) setIsMeetingLimitModalOpen(true);
       return;
     }
     onSelectTemplate?.(id);
@@ -57,7 +58,9 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
               type="button"
               className="quick-start-browse-btn"
               onClick={() =>
-                isEditLocked ? setIsMeetingLimitModalOpen(true) : setIsTemplatesModalOpen(true)
+                isEditLocked
+                  ? isTimerLocked && setIsMeetingLimitModalOpen(true)
+                  : setIsTemplatesModalOpen(true)
               }
             >
               <LayoutTemplate size={12} />

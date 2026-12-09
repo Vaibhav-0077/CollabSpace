@@ -40,10 +40,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onCopyImage,
   centerContent,
 }) => {
-  const [openMenu, setOpenMenu] = useState<'account' | 'export' | 'settings' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'account' | 'export' | 'settings' | 'collaborators' | null>(null);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
-  const toggleMenu = (menu: 'account' | 'export' | 'settings') => {
+  const toggleMenu = (menu: 'account' | 'export' | 'settings' | 'collaborators') => {
     setOpenMenu((prev) => (prev === menu ? null : menu));
   };
 
@@ -99,6 +99,8 @@ export const TopBar: React.FC<TopBarProps> = ({
     logout,
     navigateTo,
     remainingSeconds,
+    isTimerLocked,
+    isRoomHost,
     isEditLocked,
     setIsMeetingLimitModalOpen,
     setIsWorkspacesModalOpen,
@@ -210,85 +212,207 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Right: Session Timer, Account, Share, Export & Canvas Preferences */}
       <div className="top-bar-interactive top-bar-right">
-        {/* Remote Collaborator Avatars */}
+        {/* Remote Collaborator Avatars (max 2 icons + remaining count pill) */}
         {otherCollaborators.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', marginRight: '4px', gap: '-6px' }}>
-            {otherCollaborators.slice(0, 4).map((collab) => {
-              const isFollowing = followingSocketId === collab.socketId;
-              return (
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', marginRight: '4px' }} data-header-menu>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              {otherCollaborators.slice(0, 2).map((collab) => {
+                const isFollowing = followingSocketId === collab.socketId;
+                return (
+                  <button
+                    type="button"
+                    key={collab.socketId}
+                    onClick={() => {
+                      if (isFollowing) {
+                        setFollowingSocketId(null);
+                      } else {
+                        setFollowingSocketId(collab.socketId);
+                      }
+                    }}
+                    className={`collab-avatar-btn ${isFollowing ? 'is-following' : ''}`}
+                    title={`${collab.nickname} (${collab.canEdit ? 'Can Edit' : 'View Only'}) — ${
+                      isFollowing ? 'Stop following' : 'Click to follow view'
+                    }`}
+                    style={{
+                      width: '26px',
+                      height: '26px',
+                      borderRadius: '50%',
+                      backgroundColor: collab.color || '#8b5cf6',
+                      color: '#ffffff',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      border: isFollowing ? '2px solid #ec4899' : '2px solid var(--bg-surface-solid)',
+                      marginLeft: '-6px',
+                      cursor: 'pointer',
+                      position: 'relative',
+                      padding: 0,
+                      outline: 'none',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    {collab.nickname.charAt(0).toUpperCase()}
+                    {isFollowing && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: '-3px',
+                          right: '-3px',
+                          width: '12px',
+                          height: '12px',
+                          borderRadius: '50%',
+                          backgroundColor: '#ec4899',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          border: '1px solid #ffffff',
+                        }}
+                      >
+                        <Eye size={7} color="#ffffff" strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+              {otherCollaborators.length > 2 && (
                 <button
                   type="button"
-                  key={collab.socketId}
-                  onClick={() => {
-                    if (isFollowing) {
-                      setFollowingSocketId(null);
-                    } else {
-                      setFollowingSocketId(collab.socketId);
-                    }
-                  }}
-                  className={`collab-avatar-btn ${isFollowing ? 'is-following' : ''}`}
-                  title={isFollowing ? `Stop following ${collab.nickname}` : `Click to follow ${collab.nickname}'s view`}
+                  onClick={() => toggleMenu('collaborators')}
+                  title={`${otherCollaborators.length} collaborators connected — Click to view all`}
                   style={{
                     width: '26px',
                     height: '26px',
                     borderRadius: '50%',
-                    backgroundColor: collab.color || '#8b5cf6',
-                    color: '#ffffff',
-                    fontSize: '11px',
+                    backgroundColor: openMenu === 'collaborators' ? 'var(--accent-primary)' : 'var(--bg-hover)',
+                    color: openMenu === 'collaborators' ? '#ffffff' : 'var(--text-primary)',
+                    fontSize: '10.5px',
                     fontWeight: 700,
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    border: isFollowing ? '2px solid #ec4899' : '2px solid var(--bg-surface-solid)',
+                    border: '2px solid var(--bg-surface-solid)',
                     marginLeft: '-6px',
                     cursor: 'pointer',
-                    position: 'relative',
                     padding: 0,
-                    outline: 'none',
-                    transition: 'all 0.15s ease',
                   }}
                 >
-                  {collab.nickname.charAt(0).toUpperCase()}
-                  {isFollowing && (
-                    <span 
+                  +{otherCollaborators.length - 2}
+                </button>
+              )}
+            </div>
+
+            {openMenu === 'collaborators' && (
+              <div
+                className="export-dropdown-menu glass-panel"
+                style={{ minWidth: '255px', right: 0, left: 'auto' }}
+                role="menu"
+              >
+                <div className="export-menu-header">
+                  Active Collaborators ({otherCollaborators.length})
+                </div>
+                {otherCollaborators.map((collab) => {
+                  const isFollowing = followingSocketId === collab.socketId;
+                  return (
+                    <div
+                      key={collab.socketId}
                       style={{
-                        position: 'absolute',
-                        bottom: '-3px',
-                        right: '-3px',
-                        width: '12px',
-                        height: '12px',
-                        borderRadius: '50%',
-                        backgroundColor: '#ec4899',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        border: '1px solid #ffffff',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '6px 10px',
                       }}
                     >
-                      <Eye size={7} color="#ffffff" strokeWidth={3} />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-            {otherCollaborators.length > 4 && (
-              <div
-                style={{
-                  width: '24px',
-                  height: '24px',
-                  borderRadius: '50%',
-                  backgroundColor: 'var(--bg-hover)',
-                  color: 'var(--text-secondary)',
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  border: '2px solid var(--bg-surface-solid)',
-                  marginLeft: '-6px',
-                }}
-              >
-                +{otherCollaborators.length - 4}
+                      <button
+                        type="button"
+                        onClick={() => setFollowingSocketId(isFollowing ? null : collab.socketId)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--text-primary)',
+                          cursor: 'pointer',
+                          flex: 1,
+                          minWidth: 0,
+                          textAlign: 'left',
+                        }}
+                        title={isFollowing ? 'Stop following' : 'Click to follow cursor/view'}
+                      >
+                        <span
+                          style={{
+                            width: '22px',
+                            height: '22px',
+                            borderRadius: '50%',
+                            backgroundColor: collab.color || '#8b5cf6',
+                            color: '#ffffff',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {collab.nickname.charAt(0).toUpperCase()}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {collab.nickname}
+                        </span>
+                      </button>
+
+                      {isRoomHost ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            socketService.emitSetCollaboratorPermission(
+                              collab.socketId,
+                              !collab.canEdit
+                            )
+                          }
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '3px 8px',
+                            borderRadius: '9999px',
+                            border: '1px solid var(--border-medium)',
+                            background: collab.canEdit
+                              ? 'rgba(16, 185, 129, 0.16)'
+                              : 'rgba(245, 158, 11, 0.14)',
+                            color: collab.canEdit ? '#10b981' : '#d97706',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {collab.canEdit ? 'Can Edit' : 'View Only'}
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 600,
+                            color: collab.canEdit ? '#10b981' : 'var(--text-muted)',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {collab.isHost ? 'Host' : collab.canEdit ? 'Can Edit' : 'View Only'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -372,23 +496,23 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               className={`meeting-timer-pill ${
-                isEditLocked
+                isTimerLocked
                   ? 'expired'
                   : remainingSeconds <= 300
                   ? 'warning'
                   : ''
               }`}
               onClick={() =>
-                isEditLocked ? setIsMeetingLimitModalOpen(true) : navigateTo('login')
+                isTimerLocked ? setIsMeetingLimitModalOpen(true) : navigateTo('login')
               }
               title={
-                isEditLocked
+                isTimerLocked
                   ? '1-hour free limit completed — Click to Log In and continue editing'
                   : 'Free guest session timer (1 hour max) — Log In anytime for unlimited access'
               }
             >
-              {isEditLocked ? <Lock size={12} /> : <Clock size={12} />}
-              <span>{isEditLocked ? '00:00 Locked' : formatTimer(remainingSeconds)}</span>
+              {isTimerLocked ? <Lock size={12} /> : <Clock size={12} />}
+              <span>{isTimerLocked ? '00:00 Locked' : formatTimer(remainingSeconds)}</span>
             </button>
 
             <button
