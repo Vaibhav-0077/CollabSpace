@@ -16,6 +16,7 @@ const DEFAULT_BOARD_TITLE = 'Architecture Ideation';
 interface SocketSession {
   isAuthenticated: boolean;
   userId?: string;
+  clientId?: string;
   guestStartedAt: number;
 }
 
@@ -27,11 +28,18 @@ class RoomManager {
   // Map of socketId -> auth & timer session
   private socketSessions: Map<string, SocketSession> = new Map();
 
-  private createBlankRoom(roomId: string, ownerId: string | null = null, title = DEFAULT_BOARD_TITLE): RoomState {
+  private createBlankRoom(
+    roomId: string,
+    ownerId: string | null = null,
+    title = DEFAULT_BOARD_TITLE,
+    hostClientId: string | null = null
+  ): RoomState {
     return {
       roomId,
       title,
       ownerId,
+      hostClientId,
+      allowedEditors: [],
       users: {},
       locks: {},
       objects: {},
@@ -83,6 +91,8 @@ class RoomManager {
               roomId,
               title: boardDoc?.title || DEFAULT_BOARD_TITLE,
               ownerId: boardDoc?.ownerId ?? ownerId,
+              hostClientId: boardDoc?.hostClientId ?? null,
+              allowedEditors: Array.isArray(boardDoc?.allowedEditors) ? boardDoc.allowedEditors : [],
               users: {},
               locks: {},
               objects,
@@ -129,6 +139,8 @@ class RoomManager {
       $set: {
         title: room.title || DEFAULT_BOARD_TITLE,
         ownerId: room.ownerId ?? null,
+        hostClientId: room.hostClientId ?? null,
+        allowedEditors: room.allowedEditors ?? [],
         seqId: room.seqId,
         objectCount: Object.keys(room.objects).length,
         updatedAt: now,
@@ -210,8 +222,9 @@ class RoomManager {
     nickname: string,
     color: string,
     authToken?: string,
-    guestStartedAt?: number
-  ): Promise<{ room: RoomState; user: UserPresence }> {
+    guestStartedAt?: number,
+    clientId?: string
+  ): Promise<{ room: RoomState; user: UserPresence; isHost: boolean; canEdit: boolean }> {
     const verified = verifyAuthToken(authToken);
     const room = await this.loadOrCreateRoom(roomId, verified?.userId ?? null);
 
@@ -223,8 +236,32 @@ class RoomManager {
     this.socketSessions.set(socketId, {
       isAuthenticated: Boolean(verified),
       userId: verified?.userId,
+      clientId,
       guestStartedAt: validStart,
     });
+
+    // Claim host on brand-new rooms (or check ownership for existing rooms)
+    const hasExistingHost = Boolean(room.ownerId || room.hostClientId);
+    let isHost = false;
+    if (!hasExistingHost) {
+      room.hostClientId = clientId || socketId;
+      if (verified?.userId) {
+        room.ownerId = verified.userId;
+      }
+      isHost = true;
+      void this.persistBoardMeta(room, verified?.userId);
+    } else if (room.ownerId && verified?.userId === room.ownerId) {
+      isHost = true;
+    } else if (!room.ownerId && room.hostClientId && clientId && room.hostClientId === clientId) {
+      isHost = true;
+    }
+
+    const allowedList = room.allowedEditors ?? [];
+    const hasExplicitPermission = Boolean(
+      (verified?.userId && allowedList.includes(verified.userId)) ||
+      (clientId && allowedList.includes(clientId))
+    );
+    const canEdit = isHost || hasExplicitPermission;
 
     const user: UserPresence = {
       socketId,
@@ -233,17 +270,23 @@ class RoomManager {
       x: 0,
       y: 0,
       lastActive: Date.now(),
+      isHost,
+      canEdit,
     };
 
     room.users[socketId] = user;
     this.socketToRoom.set(socketId, roomId);
 
-    return { room, user };
+    return { room, user, isHost, canEdit };
   }
 
-  public authenticateSocket(socketId: string, authToken: string, nickname?: string): boolean {
+  public authenticateSocket(
+    socketId: string,
+    authToken: string,
+    nickname?: string
+  ): { ok: boolean; roomId?: string; isHost?: boolean; canEdit?: boolean } {
     const verified = verifyAuthToken(authToken);
-    if (!verified) return false;
+    if (!verified) return { ok: false };
 
     const session = this.socketSessions.get(socketId);
     if (session) {
@@ -261,22 +304,96 @@ class RoomManager {
     if (roomId) {
       const room = this.rooms.get(roomId);
       if (room) {
-        if (room.users[socketId]) {
-          room.users[socketId].nickname = nickname || verified.name;
+        const currentUser = room.users[socketId];
+        if (currentUser) {
+          currentUser.nickname = nickname || verified.name;
         }
-        if (!room.ownerId) {
+        const canClaimOwner =
+          !room.ownerId &&
+          (currentUser?.isHost || (!room.hostClientId || room.hostClientId === session?.clientId));
+        if (canClaimOwner) {
           room.ownerId = verified.userId;
+          if (currentUser) {
+            currentUser.isHost = true;
+            currentUser.canEdit = true;
+          }
+        } else if (room.ownerId === verified.userId && currentUser) {
+          currentUser.isHost = true;
+          currentUser.canEdit = true;
         }
-        if (Object.keys(room.objects).length > 0) {
+        if (Object.keys(room.objects).length > 0 && currentUser?.canEdit) {
           void this.persistAllObjects(room, verified.userId);
+        }
+        return {
+          ok: true,
+          roomId,
+          isHost: Boolean(currentUser?.isHost),
+          canEdit: Boolean(currentUser?.canEdit),
+        };
+      }
+    }
+    return { ok: true };
+  }
+
+  public isRoomHost(socketId: string): boolean {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId) return false;
+    const room = this.rooms.get(roomId);
+    return Boolean(room?.users[socketId]?.isHost);
+  }
+
+  public setCollaboratorPermission(
+    hostSocketId: string,
+    targetSocketId: string,
+    allowEdit: boolean
+  ): { roomId: string; socketId: string; canEdit: boolean; releasedLocks: string[] } | null {
+    const roomId = this.socketToRoom.get(hostSocketId);
+    if (!roomId) return null;
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const hostUser = room.users[hostSocketId];
+    if (!hostUser?.isHost) return null;
+
+    const targetUser = room.users[targetSocketId];
+    if (!targetUser || targetUser.isHost) return null;
+
+    targetUser.canEdit = allowEdit;
+
+    const targetSession = this.socketSessions.get(targetSocketId);
+    const keys = [targetSession?.userId, targetSession?.clientId].filter(Boolean) as string[];
+    const currentSet = new Set(room.allowedEditors ?? []);
+    if (allowEdit) {
+      keys.forEach((k) => currentSet.add(k));
+    } else {
+      keys.forEach((k) => currentSet.delete(k));
+    }
+    room.allowedEditors = Array.from(currentSet);
+    void this.persistBoardMeta(room, targetSession?.userId);
+
+    const releasedLocks: string[] = [];
+    if (!allowEdit) {
+      for (const [objId, lock] of Object.entries(room.locks)) {
+        if (lock.socketId === targetSocketId) {
+          delete room.locks[objId];
+          releasedLocks.push(objId);
         }
       }
     }
-    return true;
+
+    return { roomId, socketId: targetSocketId, canEdit: allowEdit, releasedLocks };
   }
 
   public canSocketEdit(socketId: string): boolean {
     const session = this.socketSessions.get(socketId);
+    const roomId = this.socketToRoom.get(socketId);
+    if (roomId) {
+      const room = this.rooms.get(roomId);
+      const user = room?.users[socketId];
+      if (user && !user.isHost && !user.canEdit) {
+        return false;
+      }
+    }
     if (!session) return true;
     if (session.isAuthenticated) return true;
     return Date.now() - session.guestStartedAt < FREE_MEETING_LIMIT_MS;
@@ -386,9 +503,6 @@ class RoomManager {
     room.objects[objectData.id] = objectData;
 
     const userId = this.socketSessions.get(socketId)?.userId;
-    if (!room.ownerId && userId) {
-      room.ownerId = userId;
-    }
     void this.persistObjectUpsert(room, objectData, userId);
 
     return { roomId, seqId: room.seqId };
@@ -447,9 +561,6 @@ class RoomManager {
     room.title = cleanTitle;
 
     const userId = this.socketSessions.get(socketId)?.userId;
-    if (!room.ownerId && userId) {
-      room.ownerId = userId;
-    }
     void this.persistBoardMeta(room, userId);
 
     return { roomId, title: cleanTitle };

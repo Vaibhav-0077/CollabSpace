@@ -11,6 +11,8 @@ export interface UserDoc {
 export interface BoardDoc {
   boardId: string;
   ownerId: string | null;
+  hostClientId?: string | null;
+  allowedEditors?: string[];
   collaboratorIds: string[];
   title: string;
   seqId: number;
@@ -41,6 +43,8 @@ const boardSchema = new Schema<BoardDoc>(
   {
     boardId: { type: String, required: true, unique: true, index: true },
     ownerId: { type: String, default: null, index: true },
+    hostClientId: { type: String, default: null },
+    allowedEditors: { type: [String], default: [] },
     collaboratorIds: { type: [String], default: [], index: true },
     title: { type: String, default: 'Architecture Ideation', trim: true },
     seqId: { type: Number, default: 0 },

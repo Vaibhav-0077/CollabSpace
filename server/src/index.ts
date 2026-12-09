@@ -251,15 +251,16 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
   };
 
   // Join Room (hydrates from MongoDB if needed)
-  socket.on('join_room', async ({ roomId, nickname, color, authToken, guestStartedAt }) => {
+  socket.on('join_room', async ({ roomId, nickname, color, authToken, guestStartedAt, clientId }) => {
     socket.join(roomId);
-    const { room, user } = await roomManager.joinUser(
+    const { room, user, isHost, canEdit } = await roomManager.joinUser(
       roomId,
       socket.id,
       nickname,
       color,
       authToken,
-      guestStartedAt
+      guestStartedAt,
+      clientId
     );
 
     if (!socket.connected) {
@@ -267,19 +268,40 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
       return;
     }
 
-    // Send complete current room state to joining client
+    // Send complete current room state and authoritative permissions to joining client
     socket.emit('room_init', {
       room,
       yourSocketId: socket.id,
+      canEdit,
+      isHost,
     });
 
     // Notify other members of room about new user
     socket.to(roomId).emit('user_joined', user);
   });
 
-  // Authenticate existing live socket (unlocks after login and claims orphan board)
+  // Authenticate existing live socket (unlocks timer; host claim only if host)
   socket.on('authenticate', ({ authToken, nickname }) => {
-    roomManager.authenticateSocket(socket.id, authToken, nickname);
+    const authRes = roomManager.authenticateSocket(socket.id, authToken, nickname);
+    if (authRes.ok && authRes.roomId && authRes.canEdit !== undefined) {
+      io.to(authRes.roomId).emit('collaborator_permission_updated', {
+        socketId: socket.id,
+        canEdit: authRes.canEdit,
+      });
+    }
+  });
+
+  // Host grants or revokes edit permission for a connected collaborator
+  socket.on('set_collaborator_permission', ({ targetSocketId, canEdit }) => {
+    const result = roomManager.setCollaboratorPermission(socket.id, targetSocketId, Boolean(canEdit));
+    if (!result) return;
+    io.to(result.roomId).emit('collaborator_permission_updated', {
+      socketId: result.socketId,
+      canEdit: result.canEdit,
+    });
+    for (const objectId of result.releasedLocks) {
+      io.to(result.roomId).emit('object_unlocked', { objectId });
+    }
   });
 
   // Rename Board Title (persists to MongoDB + syncs across live collaborators)

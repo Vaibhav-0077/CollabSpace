@@ -5,6 +5,8 @@ export interface UserPresence {
   x: number;
   y: number;
   lastActive: number;
+  isHost?: boolean;
+  canEdit?: boolean;
 }
 
 export interface EphemeralLock {
@@ -24,6 +26,8 @@ export interface RoomState {
   roomId: string;
   title: string;
   ownerId?: string | null;
+  hostClientId?: string | null;
+  allowedEditors?: string[];
   users: Record<string, UserPresence>;
   locks: Record<string, EphemeralLock>;
   objects: Record<string, CanvasObjectData>;
@@ -46,8 +50,10 @@ export interface ClientToServerEvents {
     color: string;
     authToken?: string;
     guestStartedAt?: number;
+    clientId?: string;
   }) => void;
   authenticate: (data: { authToken: string; nickname?: string }) => void;
+  set_collaborator_permission: (data: { targetSocketId: string; canEdit: boolean }) => void;
   board_rename: (data: { title: string }) => void;
   cursor_move: (data: { x: number; y: number }) => void;
   laser_pointer: (data: { x: number; y: number; color: string }) => void;
@@ -65,7 +71,10 @@ export interface ServerToClientEvents {
   room_init: (data: {
     room: RoomState;
     yourSocketId: string;
+    canEdit: boolean;
+    isHost: boolean;
   }) => void;
+  collaborator_permission_updated: (data: { socketId: string; canEdit: boolean }) => void;
   board_renamed: (data: { title: string }) => void;
   user_joined: (user: UserPresence) => void;
   user_left: (data: { socketId: string }) => void;
