@@ -141,15 +141,21 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="top-bar">
       {/* Left: Brand Identity, Editable Title & Connection Status */}
       <div className="top-bar-interactive top-bar-left">
-        <div className="brand-badge">
-          <div className="brand-icon-wrapper">
+        <div className="brand-badge" title="CollabSpace — Brainstorm • Sketch • Collaborate">
+          <div className="brand-full-logo-wrap">
+            <img
+              src="/collabspace-logo-full.png"
+              alt="CollabSpace — Brainstorm, Sketch, Collaborate"
+              className="brand-full-logo-img"
+            />
+          </div>
+          <div className="brand-icon-wrapper brand-icon-mobile">
             <img
               src="/collabspace-icon.png"
               alt="CollabSpace"
               className="brand-icon-img"
             />
           </div>
-          <span className="brand-text">CollabSpace</span>
         </div>
 
         <div className="dock-divider" style={{ height: '16px' }} />

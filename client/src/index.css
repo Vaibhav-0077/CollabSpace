@@ -177,14 +177,41 @@ input, textarea {
 .brand-badge {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 2px 4px;
+  padding: 2px 0;
   border-radius: var(--radius-sm);
-  font-weight: 700;
-  font-size: 13.5px;
-  letter-spacing: -0.2px;
-  color: var(--text-primary);
   white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.brand-full-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+
+.brand-full-logo-img {
+  height: 32px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+  mix-blend-mode: multiply;
+}
+
+[data-theme='dark'] .brand-full-logo-wrap {
+  background: #ffffff;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme='dark'] .brand-full-logo-img {
+  mix-blend-mode: normal;
+}
+
+.brand-icon-mobile {
+  display: none;
 }
 
 .brand-icon-wrapper {
@@ -208,13 +235,31 @@ input, textarea {
   display: block;
 }
 
-.quick-start-logo-img {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  object-fit: contain;
-  flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+.quick-start-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 10px;
+  padding: 6px 12px;
+  border-radius: 12px;
+}
+
+.quick-start-full-logo-img {
+  width: 225px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  mix-blend-mode: multiply;
+}
+
+[data-theme='dark'] .quick-start-logo-wrap {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+[data-theme='dark'] .quick-start-full-logo-img {
+  mix-blend-mode: normal;
 }
 
 .board-title-input {
@@ -1832,11 +1877,8 @@ input, textarea {
 }
 
 .auth-brand-logo-wrap {
-  background: #ffffff;
-  padding: 8px 14px;
+  padding: 4px 10px;
   border-radius: 12px;
-  border: 1px solid var(--border-subtle);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1847,6 +1889,18 @@ input, textarea {
   max-width: 100%;
   height: auto;
   display: block;
+  mix-blend-mode: multiply;
+}
+
+[data-theme='dark'] .auth-brand-logo-wrap {
+  background: #ffffff;
+  padding: 8px 14px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+[data-theme='dark'] .auth-brand-logo-img {
+  mix-blend-mode: normal;
 }
 
 .auth-heading {
@@ -2354,9 +2408,12 @@ a.export-menu-item {
 }
 
 @media (max-width: 820px) {
-  .brand-text,
+  .brand-full-logo-wrap,
   .topbar-account-name {
     display: none;
+  }
+  .brand-icon-mobile {
+    display: flex;
   }
   .topbar-account-btn {
     padding: 3px 7px 3px 4px;

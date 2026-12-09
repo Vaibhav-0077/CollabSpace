@@ -26,13 +26,12 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
 
   return (
     <div className="quick-start-card glass-panel">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', marginBottom: '6px' }}>
+      <div className="quick-start-logo-wrap">
         <img
-          src="/collabspace-icon.png"
-          alt="CollabSpace"
-          className="quick-start-logo-img"
+          src="/collabspace-logo-full.png"
+          alt="CollabSpace — Brainstorm, Sketch, Collaborate"
+          className="quick-start-full-logo-img"
         />
-        <h2 className="quick-start-title" style={{ marginBottom: 0 }}>Welcome to CollabSpace</h2>
       </div>
       <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
         Your infinite collaborative canvas. Zero login required.
