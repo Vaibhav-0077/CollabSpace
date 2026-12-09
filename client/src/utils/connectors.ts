@@ -199,12 +199,38 @@ function renderCurveHandleCircle(
   ctx.restore();
 }
 
+/** Computes true scene-space endpoints for a Fabric Line even after enlivening, move, scale, or rotation. */
+export function getLineSceneEndpoints(line: Line) {
+  const p = (line as any).calcLinePoints();
+  const mat = line.calcTransformMatrix();
+  const s1 = new Point(p.x1, p.y1).transform(mat);
+  const s2 = new Point(p.x2, p.y2).transform(mat);
+  return { x1: s1.x, y1: s1.y, x2: s2.x, y2: s2.y };
+}
+
+/** Syncs a Line's x1/y1/x2/y2 properties to match its visual scene endpoints so partial endpoint edits never jump. */
+export function syncLineSceneEndpoints(line: Line) {
+  const pts = getLineSceneEndpoints(line);
+  line.set({
+    x1: pts.x1,
+    y1: pts.y1,
+    x2: pts.x2,
+    y2: pts.y2,
+    scaleX: 1,
+    scaleY: 1,
+    angle: 0,
+  });
+  line.setCoords();
+  return pts;
+}
+
 /**
  * Attaches custom rendering (curved line + arrowhead) and interactive controls to Line
  */
 export function attachArrowHead(line: Line) {
   // Disable per-object offscreen cache canvas so wide curved/rough strokes never clip when zoomed
   line.set({ objectCaching: false });
+  syncLineSceneEndpoints(line);
 
   // Custom render: draws straight or curved quadratic bezier + directional arrowhead
   (line as any)._render = function (ctx: CanvasRenderingContext2D) {
@@ -301,16 +327,17 @@ export function attachArrowHead(line: Line) {
         const canvas = lineObj.canvas;
         if (!canvas) return false;
         const scenePoint = canvas.getScenePoint ? canvas.getScenePoint(eventData) : canvas.getPointer(eventData);
+        const kept = getLineSceneEndpoints(lineObj);
 
         const near = findNearestAnchor(scenePoint.x, scenePoint.y, canvas, lineObj.toId);
         if (near) {
-          lineObj.set({ x1: near.anchor.x, y1: near.anchor.y });
+          lineObj.set({ x1: near.anchor.x, y1: near.anchor.y, x2: kept.x2, y2: kept.y2, scaleX: 1, scaleY: 1, angle: 0 });
           lineObj.fromId = near.shapeId;
           lineObj.fromAnchor = near.anchor.type;
           const targetShape = canvas.getObjects().find((o: any) => o.id === near.shapeId);
           if (targetShape) showShapeAnchorPoints(targetShape, canvas, near.anchor.type);
         } else {
-          lineObj.set({ x1: scenePoint.x, y1: scenePoint.y });
+          lineObj.set({ x1: scenePoint.x, y1: scenePoint.y, x2: kept.x2, y2: kept.y2, scaleX: 1, scaleY: 1, angle: 0 });
           lineObj.fromId = undefined;
           lineObj.fromAnchor = undefined;
           const hovered = findHoveredShape(scenePoint.x, scenePoint.y, canvas, lineObj.id);
@@ -382,16 +409,17 @@ export function attachArrowHead(line: Line) {
         const canvas = lineObj.canvas;
         if (!canvas) return false;
         const scenePoint = canvas.getScenePoint ? canvas.getScenePoint(eventData) : canvas.getPointer(eventData);
+        const kept = getLineSceneEndpoints(lineObj);
 
         const near = findNearestAnchor(scenePoint.x, scenePoint.y, canvas, lineObj.fromId);
         if (near) {
-          lineObj.set({ x2: near.anchor.x, y2: near.anchor.y });
+          lineObj.set({ x1: kept.x1, y1: kept.y1, x2: near.anchor.x, y2: near.anchor.y, scaleX: 1, scaleY: 1, angle: 0 });
           lineObj.toId = near.shapeId;
           lineObj.toAnchor = near.anchor.type;
           const targetShape = canvas.getObjects().find((o: any) => o.id === near.shapeId);
           if (targetShape) showShapeAnchorPoints(targetShape, canvas, near.anchor.type);
         } else {
-          lineObj.set({ x2: scenePoint.x, y2: scenePoint.y });
+          lineObj.set({ x1: kept.x1, y1: kept.y1, x2: scenePoint.x, y2: scenePoint.y, scaleX: 1, scaleY: 1, angle: 0 });
           lineObj.toId = undefined;
           lineObj.toAnchor = undefined;
           const hovered = findHoveredShape(scenePoint.x, scenePoint.y, canvas, lineObj.id);
@@ -477,14 +505,34 @@ export function updateAttachedConnectors(movedShape: FabricObject, canvas: Canva
   ) as Line[];
 
   connectors.forEach((conn: any) => {
+    const currentPts = getLineSceneEndpoints(conn);
+    let nextX1 = currentPts.x1;
+    let nextY1 = currentPts.y1;
+    let nextX2 = currentPts.x2;
+    let nextY2 = currentPts.y2;
+
     if (conn.fromId === shapeId) {
       const anchor = anchorMap.get(conn.fromAnchor || 'right') || anchors[1];
-      conn.set({ x1: anchor.x, y1: anchor.y });
+      nextX1 = anchor.x;
+      nextY1 = anchor.y;
     }
     if (conn.toId === shapeId) {
       const anchor = anchorMap.get(conn.toAnchor || 'left') || anchors[3];
-      conn.set({ x2: anchor.x, y2: anchor.y });
+      nextX2 = anchor.x;
+      nextY2 = anchor.y;
     }
+
+    conn.set({
+      x1: nextX1,
+      y1: nextY1,
+      x2: nextX2,
+      y2: nextY2,
+      scaleX: 1,
+      scaleY: 1,
+      angle: 0,
+    });
+    conn._roughDrawables = null;
+    conn._roughCacheKey = null;
     conn.setCoords();
   });
 

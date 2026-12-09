@@ -30,6 +30,7 @@ import {
   clearAnchorPoints,
   attachArrowHead,
   getShapeAnchors,
+  syncLineSceneEndpoints,
   type AnchorType 
 } from '../utils/connectors';
 import { tidyUpCanvasObjects } from '../utils/tidyUp';
@@ -1383,6 +1384,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         updateSelectionStateRef.current();
       }
       if (!isRemoteMutationRef.current && e.target) {
+        if ((e.target as any).isConnector || e.target.type === 'line') {
+          syncLineSceneEndpoints(e.target as Line);
+        }
         const serialized = (e.target as any).toObject(CUSTOM_SERIALIZE_PROPS);
         socketService.emitObjectModified(serialized);
 
@@ -1521,12 +1525,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
-      const isGroupPayload =
-        existing.type === 'group' || String(objData.type || '').toLowerCase() === 'group';
+      const typeLower = String(objData.type || '').toLowerCase();
+      const shouldReplaceViaEnliven =
+        existing.type === 'group' ||
+        typeLower === 'group' ||
+        existing.type === 'line' ||
+        typeLower === 'line' ||
+        Boolean((existing as any).isConnector || objData.isConnector);
 
-      if (isGroupPayload) {
+      if (shouldReplaceViaEnliven) {
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
+          if ((objData as any).isConnector || (enlivened as FabricObject).type === 'line') {
+            attachArrowHead(enlivened as Line);
+          }
           if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
             (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
           }
@@ -1544,7 +1556,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
       } else {
         withRemoteMutation(() => {
-          existing.set(objData);
+          const { type: _omitType, ...cleanProps } = objData;
+          existing.set(cleanProps);
           if (Array.isArray(objData.points) && typeof (existing as any).setDimensions === 'function') {
             (existing as any).setDimensions();
           }
@@ -1559,9 +1572,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             existing.set({ selectable: false, evented: !isEditLockedRef.current });
           }
           existing.setCoords();
-          if ((objData as any).isConnector) {
-            attachArrowHead(existing as Line);
-          }
           updateAttachedConnectors(existing, canvas);
         });
       }
