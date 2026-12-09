@@ -1201,6 +1201,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       const bound = activeObj.getBoundingRect();
+      const vpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+      const zoomX = vpt[0] || 1;
+      const zoomY = vpt[3] || 1;
+      const screenCenterX = (bound.left + bound.width / 2) * zoomX + (vpt[4] || 0);
+      const screenTop = bound.top * zoomY + (vpt[5] || 0);
+      const screenWidth = bound.width * zoomX;
+      const screenHeight = bound.height * zoomY;
       let textObj: Textbox | IText | undefined;
       if (isTextObject(activeObj)) {
         textObj = activeObj as Textbox | IText;
@@ -1243,10 +1250,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         curvature: (activeObj as any).curvature || 0,
         arrowhead: (activeObj as any).arrowhead || 'end',
         opacity: activeObj.get('opacity') || 1,
-        left: bound.left + bound.width / 2,
-        top: bound.top,
-        width: bound.width,
-        height: bound.height,
+        left: screenCenterX,
+        top: screenTop,
+        width: screenWidth,
+        height: screenHeight,
         isMultiple,
         isGroup,
         isSticky,
@@ -1289,7 +1296,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       // 2. Dynamic Connector lines follow shape
       updateAttachedConnectors(obj, canvas);
 
-      // 3. Real-time stream to collaborators
+      // 3. Keep floating ContextualToolbar locked above/below moving selection
+      if (canvas.getActiveObject()) {
+        updateSelectionStateRef.current();
+      }
+
+      // 4. Real-time stream to collaborators
       const now = Date.now();
       if (now - transformThrottleRef.current > 30) {
         socketService.emitObjectTransforming({
@@ -1310,6 +1322,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.on('mouse:up', handleMouseUp);
     canvas.on('mouse:dblclick', handleDoubleClick);
     canvas.on('object:moving', handleObjectMoving);
+    canvas.on('object:scaling', updateSelectionState);
+    canvas.on('object:rotating', updateSelectionState);
+    canvas.on('object:resizing', updateSelectionState);
     canvas.on('selection:created', updateSelectionState);
     canvas.on('selection:updated', updateSelectionState);
     canvas.on('selection:cleared', () => {
@@ -1326,6 +1341,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       clearGuidelines(canvas);
       clearAnchorPoints(canvas);
       saveHistory();
+      if (canvas.getActiveObject()) {
+        updateSelectionStateRef.current();
+      }
       if (!isRemoteMutationRef.current && e.target) {
         const serialized = (e.target as any).toObject(CUSTOM_SERIALIZE_PROPS);
         socketService.emitObjectModified(serialized);
@@ -1555,6 +1573,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         setCanvasVpt([...canvas.viewportTransform]);
         setZoom(Math.round(targetZoom * 100) / 100);
         canvas.requestRenderAll();
+        if (canvas.getActiveObject()) {
+          updateSelectionStateRef.current();
+        }
       }
     };
 
@@ -1565,6 +1586,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         if (w > 0 && h > 0) {
           canvas.setDimensions({ width: w, height: h });
           canvas.requestRenderAll();
+          if (canvas.getActiveObject()) {
+            updateSelectionStateRef.current();
+          }
         }
       }
     });
@@ -2682,6 +2706,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setZoom(Math.round(nextZoom * 100) / 100);
     setCanvasVpt([...canvas.viewportTransform]);
     broadcastViewport();
+    if (canvas.getActiveObject()) {
+      updateSelectionStateRef.current();
+    }
   }, [setZoom, breakFollowMode, broadcastViewport]);
 
   const zoomOut = useCallback(() => {
@@ -2695,6 +2722,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setZoom(Math.round(nextZoom * 100) / 100);
     setCanvasVpt([...canvas.viewportTransform]);
     broadcastViewport();
+    if (canvas.getActiveObject()) {
+      updateSelectionStateRef.current();
+    }
   }, [setZoom, breakFollowMode, broadcastViewport]);
 
   const resetZoom = useCallback(() => {
@@ -2706,6 +2736,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     setCanvasVpt([1, 0, 0, 1, 0, 0]);
     canvas.requestRenderAll();
     broadcastViewport();
+    if (canvas.getActiveObject()) {
+      updateSelectionStateRef.current();
+    }
   }, [setZoom, breakFollowMode, broadcastViewport]);
   resetZoomRef.current = resetZoom;
 

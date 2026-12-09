@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Trash2, Copy, LayoutGrid, AlignLeft, AlignCenter, AlignRight, Boxes, Ungroup, PencilLine } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { PASTEL_COLORS, STROKE_COLORS } from '../../types/canvas';
@@ -39,6 +39,26 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   onToggleRough,
 }) => {
   const selectedObject = useCanvasStore((state) => state.selectedObject);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [boxSize, setBoxSize] = useState({ width: 520, height: 92 });
+
+  const selId = selectedObject?.id;
+  const selType = selectedObject?.type;
+  const selConn = selectedObject?.isConnector;
+  const selGroup = selectedObject?.isGroup;
+  const selMulti = selectedObject?.isMultiple;
+
+  useLayoutEffect(() => {
+    if (!toolbarRef.current) return;
+    const rect = toolbarRef.current.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      setBoxSize((prev) =>
+        Math.abs(prev.width - rect.width) > 2 || Math.abs(prev.height - rect.height) > 2
+          ? { width: rect.width, height: rect.height }
+          : prev
+      );
+    }
+  }, [selId, selType, selConn, selGroup, selMulti]);
 
   if (!selectedObject) return null;
 
@@ -48,13 +68,26 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   const hasShape = (!isTextbox || isGroup) && !isConnector;
   const hasText = isTextbox || isGroup || selectedObject.fontSize !== undefined;
 
-  // Clamped position to keep toolbar in viewport below header
-  const topClearance = window.innerWidth <= 1180 ? 175 : 120;
-  const isNearTop = selectedObject.top < topClearance;
-  const leftPos = Math.max(220, Math.min(window.innerWidth - 220, selectedObject.left));
-  const topPos = isNearTop
-    ? selectedObject.top + (selectedObject.height || 100) + 14
-    : selectedObject.top - 14;
+  // Compute collision-free position: above rotate handle by default, flipping below near top header
+  const headerClearance = window.innerWidth <= 1180 ? 132 : 84;
+  const aboveGap = isConnector ? 20 : 46;
+  const aboveTop = selectedObject.top - aboveGap - boxSize.height;
+  const belowTop = selectedObject.top + (selectedObject.height || 0) + 18;
+  const maxBottomTop = Math.max(headerClearance, window.innerHeight - boxSize.height - 16);
+
+  let topPos = aboveTop;
+  if (aboveTop < headerClearance) {
+    topPos =
+      belowTop + boxSize.height <= window.innerHeight - 16
+        ? belowTop
+        : Math.min(maxBottomTop, headerClearance + 6);
+  }
+
+  const halfW = boxSize.width / 2 + 12;
+  const leftPos =
+    window.innerWidth <= halfW * 2
+      ? window.innerWidth / 2
+      : Math.max(halfW, Math.min(window.innerWidth - halfW, selectedObject.left));
 
   // Active stroke style detector
   const getStrokeStyle = (dash?: number[] | null): 'solid' | 'dashed' | 'dotted' => {
@@ -81,11 +114,12 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
 
   return (
     <div
+      ref={toolbarRef}
       className="contextual-toolbar glass-panel"
       style={{
         left: `${leftPos}px`,
         top: `${topPos}px`,
-        transform: isNearTop ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+        transform: 'translateX(-50%)',
       }}
     >
       {/* ROW 1: Colors & Actions */}
