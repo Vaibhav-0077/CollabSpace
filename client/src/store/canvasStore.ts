@@ -49,6 +49,12 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface PendingJsonImport {
+  fileName: string;
+  objects?: Record<string, any>[];
+  error?: string;
+}
+
 interface CanvasStoreState {
   activeTool: ToolType;
   selectedFill: string;
@@ -72,6 +78,7 @@ interface CanvasStoreState {
   isWorkspacesModalOpen: boolean;
   isShapesPanelOpen: boolean;
   selectedObject: SelectedObjectState | null;
+  pendingJsonImport: PendingJsonImport | null;
 
   // Auth, Routing, Host Permissions & 1-Hour Meeting Timer Limit
   clientId: string;
@@ -121,6 +128,7 @@ interface CanvasStoreState {
   setIsShapesPanelOpen: (open: boolean) => void;
   toggleShapesPanel: () => void;
   setSelectedObject: (obj: SelectedObjectState | null) => void;
+  setPendingJsonImport: (pending: PendingJsonImport | null) => void;
 
   // Auth & Meeting Timer Actions
   navigateTo: (route: AuthRoute) => void;
@@ -240,6 +248,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     isWorkspacesModalOpen: false,
     isShapesPanelOpen: false,
     selectedObject: null,
+    pendingJsonImport: null,
 
     clientId,
     authRoute: initialRoute,
@@ -311,6 +320,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         chatMessages: [],
         unreadChatCount: 0,
         selectedObject: null,
+        pendingJsonImport: null,
         canEditBoard: true,
         isRoomHost: true,
         isEditLocked: get().isTimerLocked,
@@ -332,6 +342,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     setIsShapesPanelOpen: (isShapesPanelOpen) => set({ isShapesPanelOpen }),
     toggleShapesPanel: () => set((state) => ({ isShapesPanelOpen: !state.isShapesPanelOpen })),
     setSelectedObject: (selectedObject) => set({ selectedObject }),
+    setPendingJsonImport: (pendingJsonImport) => set({ pendingJsonImport }),
 
     // Auth & Meeting Timer Actions
     navigateTo: (authRoute) => {

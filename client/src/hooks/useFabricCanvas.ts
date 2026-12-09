@@ -38,6 +38,7 @@ import { emitLocalLaserPoint } from '../components/collaboration/LaserOverlay';
 import { initRoughPatch } from '../utils/roughRenderer';
 import { injectTemplate, type TemplateId } from '../utils/templates';
 import { createDrawioShape, type DrawioShapeId } from '../utils/shapeLibrary';
+import { parseBoardJsonText, prepareImportedObjects } from '../utils/boardJson';
 
 // Initialize Rough.js hand-drawn sketch renderers
 initRoughPatch();
@@ -440,6 +441,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const lastMouseScenePointRef = useRef<{ x: number; y: number } | null>(null);
   const addImageFromURLRef = useRef<(dataUrl: string, x?: number, y?: number) => Promise<void>>(async () => {});
   const addDrawioShapeRef = useRef<(shapeId: DrawioShapeId, x?: number, y?: number) => void>(() => {});
+  const openJSONFileRef = useRef<(file: File) => void>(() => {});
 
   // Laser Pointer & Spotlight State
   const isLaserActiveRef = useRef<boolean>(false);
@@ -2000,12 +2002,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
-      // 2. Otherwise check dropped image files
+      // 2. Otherwise check dropped files (images or saved CollabSpace .json exports)
       const files = e.dataTransfer?.files;
       if (!files || files.length === 0) return;
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (file.name.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+          openJSONFileRef.current(file);
+          return;
+        }
         if (file.type.startsWith('image/')) {
           const reader = new FileReader();
           reader.onload = (event) => {
@@ -3048,6 +3054,109 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     URL.revokeObjectURL(url);
   }, [boardTitle]);
 
+  // Open / Import Saved CollabSpace Project JSON
+  const importJSONObjects = useCallback(
+    async (
+      rawObjects: Record<string, any>[],
+      mode: 'replace' | 'merge' = 'replace'
+    ): Promise<number> => {
+      if (blockIfLocked()) return 0;
+      const canvas = canvasRef.current;
+      if (!canvas || rawObjects.length === 0) return 0;
+
+      const prepared = prepareImportedObjects(rawObjects, () => nanoid(8));
+      let enlivened: FabricObject[] = [];
+      try {
+        enlivened = (await util.enlivenObjects(prepared)) as FabricObject[];
+      } catch (err) {
+        console.error('Failed to import JSON objects:', err);
+        useCanvasStore.getState().setPendingJsonImport({
+          fileName: 'Project JSON',
+          error: 'Some elements in this JSON file could not be loaded onto the canvas.',
+        });
+        return 0;
+      }
+
+      if (enlivened.length === 0) return 0;
+
+      if (mode === 'replace') {
+        const existing = canvas
+          .getObjects()
+          .filter((o: any) => !o.isGuideline && !o.isAnchorPoint);
+        if (existing.length > 0) {
+          withRemoteMutation(() => {
+            canvas.discardActiveObject();
+            canvas.remove(...existing);
+          });
+          socketService.emitCanvasClear();
+        }
+      }
+
+      enlivened.forEach((item) => {
+        if ((item as any).isConnector || item.type === 'line') {
+          attachArrowHead(item as Line);
+        }
+        canvas.add(item);
+      });
+
+      canvas.requestRenderAll();
+      setActiveTool('select');
+      syncAddedObjects(enlivened);
+      requestAnimationFrame(() => fitToContent(1));
+      return enlivened.length;
+    },
+    [blockIfLocked, fitToContent, setActiveTool, syncAddedObjects, withRemoteMutation]
+  );
+
+  const openJSONFile = useCallback(
+    (file: File) => {
+      if (blockIfLocked()) return;
+      if (file.size > 25 * 1024 * 1024) {
+        useCanvasStore.getState().setPendingJsonImport({
+          fileName: file.name,
+          error: 'Please select a Project JSON file smaller than 25 MB.',
+        });
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = typeof reader.result === 'string' ? reader.result : '';
+        const parsed = parseBoardJsonText(text);
+        if (parsed.error !== undefined || !parsed.objects) {
+          useCanvasStore.getState().setPendingJsonImport({
+            fileName: file.name,
+            error: parsed.error || 'Could not parse JSON elements.',
+          });
+          return;
+        }
+
+        const canvas = canvasRef.current;
+        const existingCount = canvas
+          ? canvas.getObjects().filter((o: any) => !o.isGuideline && !o.isAnchorPoint).length
+          : 0;
+
+        if (existingCount > 0) {
+          useCanvasStore.getState().setPendingJsonImport({
+            fileName: file.name,
+            objects: parsed.objects,
+          });
+        } else {
+          void importJSONObjects(parsed.objects, 'replace');
+        }
+      };
+      reader.onerror = () => {
+        useCanvasStore.getState().setPendingJsonImport({
+          fileName: file.name,
+          error: 'Unable to read the selected file.',
+        });
+      };
+      reader.readAsText(file);
+    },
+    [blockIfLocked, importJSONObjects]
+  );
+  openJSONFileRef.current = openJSONFile;
+
   return {
     canvasRef,
     canvasVpt,
@@ -3085,6 +3194,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     exportPNG,
     exportSVG,
     exportJSON,
+    importJSONObjects,
+    openJSONFile,
     copyCanvasToClipboard,
     tidyUp,
     applyTemplate,

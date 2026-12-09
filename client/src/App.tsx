@@ -19,6 +19,7 @@ import { AIPromptModal } from './components/modals/AIPromptModal';
 import { TemplatesModal } from './components/modals/TemplatesModal';
 import { WorkspacesModal } from './components/modals/WorkspacesModal';
 import { MeetingLimitModal, MeetingLimitBanner } from './components/modals/MeetingLimitModal';
+import { ImportJSONModal } from './components/modals/ImportJSONModal';
 import { AuthPages } from './components/auth/AuthPages';
 import { generateDiagramFromPrompt, compileAndInjectDiagram } from './services/aiCompiler';
 
@@ -65,6 +66,8 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
     exportPNG,
     exportSVG,
     exportJSON,
+    importJSONObjects,
+    openJSONFile,
     copyCanvasToClipboard,
     addImageFromURL,
     tidyUp,
@@ -112,6 +115,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         onExportPNG={exportPNG}
         onExportSVG={exportSVG}
         onExportJSON={exportJSON}
+        onImportJSONFile={openJSONFile}
         onCopyImage={copyCanvasToClipboard}
         centerContent={
           <FloatingDock
@@ -206,6 +210,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       <TemplatesModal onSelectTemplate={applyTemplate} />
       <WorkspacesModal />
       <MeetingLimitModal />
+      <ImportJSONModal onConfirmImport={importJSONObjects} />
     </main>
   );
 }

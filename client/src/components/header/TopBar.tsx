@@ -3,6 +3,7 @@ import {
   Sparkles, 
   Share2, 
   Download, 
+  Upload,
   Sun, 
   Moon,
   FileImage,
@@ -29,6 +30,7 @@ interface TopBarProps {
   onExportPNG: () => void;
   onExportSVG: () => void;
   onExportJSON: () => void;
+  onImportJSONFile: (file: File) => void;
   onCopyImage: () => Promise<boolean>;
   centerContent?: React.ReactNode;
 }
@@ -37,6 +39,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportPNG,
   onExportSVG,
   onExportJSON,
+  onImportJSONFile,
   onCopyImage,
   centerContent,
 }) => {
@@ -107,6 +110,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   } = useCanvasStore();
 
   const renameTimeoutRef = useRef<number | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -551,14 +555,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => toggleMenu('export')}
             aria-expanded={openMenu === 'export'}
             aria-haspopup="menu"
-            title="Export & Download Canvas"
+            title="Export & Open JSON"
           >
             <Download size={15} />
           </button>
 
+          <input
+            ref={jsonInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) {
+                onImportJSONFile(file);
+              }
+            }}
+          />
+
           {openMenu === 'export' && (
             <div className="export-dropdown-menu glass-panel" role="menu">
-              <div className="export-menu-header">Export Canvas</div>
+              <div className="export-menu-header">Save &amp; Open</div>
 
               <button
                 type="button"
@@ -625,7 +643,26 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <Download size={15} style={{ color: '#ec4899', flexShrink: 0 }} />
                 <div className="export-item-text">
                   <span className="export-item-title">Project JSON</span>
-                  <span className="export-item-desc">Lossless editable board backup</span>
+                  <span className="export-item-desc">Save editable .json file to PC</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`export-menu-item ${isEditLocked ? 'dock-tool-locked' : ''}`}
+                role="menuitem"
+                disabled={isEditLocked}
+                onClick={() => {
+                  setOpenMenu(null);
+                  jsonInputRef.current?.click();
+                }}
+              >
+                <Upload size={15} style={{ color: '#10b981', flexShrink: 0 }} />
+                <div className="export-item-text">
+                  <span className="export-item-title">Open Project JSON</span>
+                  <span className="export-item-desc">
+                    {isEditLocked ? 'View-only mode' : 'Load saved .json file from PC'}
+                  </span>
                 </div>
               </button>
             </div>
