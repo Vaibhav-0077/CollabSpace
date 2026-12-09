@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { useCanvasStore } from '../store/canvasStore';
+import { useCanvasStore, type ChatMessage } from '../store/canvasStore';
 
 class SocketService {
   private socket: Socket | null = null;
@@ -66,6 +66,7 @@ class SocketService {
         store.setCollaborators(data.room.users || {});
         store.setRemoteLocks(data.room.locks || {});
         store.setRoomPermissions(data.canEdit ?? true, data.isHost ?? true);
+        store.setChatMessages(Array.isArray(data.room.messages) ? data.room.messages : []);
         if (typeof data.room.title === 'string' && data.room.title.trim()) {
           store.setBoardTitle(data.room.title);
         }
@@ -172,6 +173,19 @@ class SocketService {
         state.forceExpireMeetingTimer();
       }
     });
+
+    // Live Project Chat updates
+    this.socket.on('chat_message', (message: ChatMessage) => {
+      useCanvasStore.getState().addChatMessage(message);
+    });
+
+    this.socket.on('message_edited', ({ id, text, edited }: { id: string; text: string; edited: boolean }) => {
+      useCanvasStore.getState().editChatMessage(id, text, edited);
+    });
+
+    this.socket.on('message_deleted', ({ id }: { id: string }) => {
+      useCanvasStore.getState().deleteChatMessage(id);
+    });
   }
 
   public authenticate(authToken: string, nickname?: string) {
@@ -224,6 +238,18 @@ class SocketService {
 
   public emitCanvasClear() {
     this.socket?.emit('canvas_clear');
+  }
+
+  public emitChatMessage(text: string, imageUrl?: string) {
+    this.socket?.emit('chat_message', { text, imageUrl });
+  }
+
+  public emitEditMessage(id: string, text: string) {
+    this.socket?.emit('edit_message', { id, text });
+  }
+
+  public emitDeleteMessage(id: string) {
+    this.socket?.emit('delete_message', { id });
   }
 
   public disconnect() {

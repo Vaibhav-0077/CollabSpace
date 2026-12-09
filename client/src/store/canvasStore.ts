@@ -37,6 +37,18 @@ export interface RemoteLockInfo {
   color: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  socketId: string;
+  clientId?: string;
+  nickname: string;
+  color: string;
+  text: string;
+  imageUrl?: string;
+  edited?: boolean;
+  timestamp: number;
+}
+
 interface CanvasStoreState {
   activeTool: ToolType;
   selectedFill: string;
@@ -80,6 +92,9 @@ interface CanvasStoreState {
   collaborators: Record<string, CollaboratorInfo>;
   remoteLocks: Record<string, RemoteLockInfo>;
   followingSocketId: string | null;
+  chatMessages: ChatMessage[];
+  unreadChatCount: number;
+  isChatOpen: boolean;
 
   // Actions
   setActiveTool: (tool: ToolType) => void;
@@ -129,6 +144,11 @@ interface CanvasStoreState {
   setFollowingSocketId: (id: string | null) => void;
   setRoomPermissions: (canEdit: boolean, isHost: boolean) => void;
   updateCollaboratorPermission: (socketId: string, canEdit: boolean) => void;
+  setIsChatOpen: (open: boolean) => void;
+  setChatMessages: (messages: ChatMessage[]) => void;
+  addChatMessage: (message: ChatMessage) => void;
+  editChatMessage: (id: string, text: string, edited: boolean) => void;
+  deleteChatMessage: (id: string) => void;
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => {
@@ -239,6 +259,9 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     collaborators: {},
     remoteLocks: {},
     followingSocketId: null,
+    chatMessages: [],
+    unreadChatCount: 0,
+    isChatOpen: false,
 
     setActiveTool: (activeTool) => set({ activeTool }),
     setSelectedFill: (selectedFill) => set({ selectedFill }),
@@ -285,6 +308,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         collaborators: {},
         remoteLocks: {},
         followingSocketId: null,
+        chatMessages: [],
+        unreadChatCount: 0,
         selectedObject: null,
         canEditBoard: true,
         isRoomHost: true,
@@ -478,5 +503,34 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
           isEditLocked: state.isTimerLocked || !nextCanEditBoard,
         };
       }),
+    setIsChatOpen: (isChatOpen) =>
+      set((state) => ({
+        isChatOpen,
+        unreadChatCount: isChatOpen ? 0 : state.unreadChatCount,
+      })),
+    setChatMessages: (chatMessages) =>
+      set({
+        chatMessages: chatMessages.slice(-100),
+        unreadChatCount: 0,
+      }),
+    addChatMessage: (message) =>
+      set((state) => {
+        if (state.chatMessages.some((m) => m.id === message.id)) {
+          return state;
+        }
+        const shouldCountUnread = !state.isChatOpen && message.socketId !== state.mySocketId;
+        return {
+          chatMessages: [...state.chatMessages.slice(-99), message],
+          unreadChatCount: shouldCountUnread ? state.unreadChatCount + 1 : state.unreadChatCount,
+        };
+      }),
+    editChatMessage: (id, text, edited) =>
+      set((state) => ({
+        chatMessages: state.chatMessages.map((m) => (m.id === id ? { ...m, text, edited } : m)),
+      })),
+    deleteChatMessage: (id) =>
+      set((state) => ({
+        chatMessages: state.chatMessages.filter((m) => m.id !== id),
+      })),
   };
 });

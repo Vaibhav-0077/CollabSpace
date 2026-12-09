@@ -9,6 +9,7 @@ import { ContextualToolbar } from './components/toolbar/ContextualToolbar';
 import { CanvasControls } from './components/canvas/CanvasControls';
 import { CanvasScrollbars } from './components/canvas/CanvasScrollbars';
 import { CanvasMinimap } from './components/canvas/CanvasMinimap';
+import { CanvasChat } from './components/canvas/CanvasChat';
 import { RemoteCursors } from './components/collaboration/RemoteCursors';
 import { LaserOverlay } from './components/collaboration/LaserOverlay';
 import { FollowBanner } from './components/collaboration/FollowBanner';
@@ -178,14 +179,17 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         onSetViewportPos={setViewportPos}
       />
 
-      {/* Interactive Canvas Minimap (Bottom-Right) */}
-      <CanvasMinimap
-        canvasRef={canvasRef}
-        canvasVpt={canvasVpt}
-        zoom={zoom}
-        onPanTo={setViewportPos}
-        onPanBy={panBy}
-      />
+      {/* Bottom-Right Interactive Chat & Canvas Minimap Stack */}
+      <div className="bottom-right-dock">
+        <CanvasChat />
+        <CanvasMinimap
+          canvasRef={canvasRef}
+          canvasVpt={canvasVpt}
+          zoom={zoom}
+          onPanTo={setViewportPos}
+          onPanBy={panBy}
+        />
+      </div>
 
       {/* Bottom Viewport Zoom Controls */}
       <CanvasControls
