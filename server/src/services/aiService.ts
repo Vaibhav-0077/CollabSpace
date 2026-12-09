@@ -209,12 +209,31 @@ interface GeminiAttempt {
 
 const GEMINI_ATTEMPTS: GeminiAttempt[] = [
   ...(process.env.GEMINI_MODEL?.trim()
-    ? [{ model: process.env.GEMINI_MODEL.trim(), disableThinking: false, timeoutMs: 25000 }]
+    ? [{ model: process.env.GEMINI_MODEL.trim(), disableThinking: false, timeoutMs: 14000 }]
     : []),
-  { model: 'gemini-3-flash-preview', disableThinking: true, timeoutMs: 22000 },
-  { model: 'gemini-flash-lite-latest', disableThinking: false, timeoutMs: 18000 },
-  { model: 'gemini-flash-latest', disableThinking: true, timeoutMs: 18000 },
+  { model: 'gemini-2.5-flash', disableThinking: true, timeoutMs: 12000 },
+  { model: 'gemini-2.5-flash-lite', disableThinking: false, timeoutMs: 12000 },
+  { model: 'gemini-3-flash-preview', disableThinking: true, timeoutMs: 12000 },
+  { model: 'gemini-2.0-flash', disableThinking: false, timeoutMs: 12000 },
 ];
+
+const RETRYABLE_HTTP_STATUSES = new Set([400, 404, 408, 429, 500, 502, 503, 504]);
+
+function isTransientNetworkError(err: any): boolean {
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.cause?.code || err?.code || '').toUpperCase();
+  return (
+    err?.name === 'TypeError' ||
+    err?.name === 'TimeoutError' ||
+    err?.name === 'AbortError' ||
+    msg.includes('fetch failed') ||
+    msg.includes('timed out') ||
+    msg.includes('network') ||
+    ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(code)
+  );
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function callGeminiModel(
   attempt: GeminiAttempt,
@@ -257,10 +276,12 @@ async function callGeminiModel(
       }),
     });
   } catch (networkErr: any) {
-    const err = new Error(networkErr?.message || 'Gemini request timed out') as Error & { status?: number };
-    if (networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError') {
-      err.status = 504;
-    }
+    const err = new Error(networkErr?.message || 'Gemini network request failed') as Error & {
+      status?: number;
+      isTransient?: boolean;
+    };
+    err.status = networkErr?.name === 'TimeoutError' || networkErr?.name === 'AbortError' ? 504 : 503;
+    err.isTransient = true;
     throw err;
   }
 
@@ -274,7 +295,9 @@ async function callGeminiModel(
 
   const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText || typeof rawText !== 'string') {
-    throw new Error('Gemini returned an empty response');
+    const err = new Error('Gemini returned an empty response') as Error & { status?: number };
+    err.status = 502;
+    throw err;
   }
 
   return JSON.parse(rawText);
@@ -296,7 +319,8 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
   }
 
   let lastError: any = null;
-  for (const attempt of GEMINI_ATTEMPTS) {
+  for (let i = 0; i < GEMINI_ATTEMPTS.length; i++) {
+    const attempt = GEMINI_ATTEMPTS[i];
     try {
       const rawJson = await callGeminiModel(attempt, apiKey, prompt);
       const parsed = aiTopologySchema.parse(rawJson);
@@ -320,17 +344,28 @@ export async function generateDiagramWithGemini(prompt: string): Promise<{
       };
     } catch (err: any) {
       lastError = err;
-      if (
-        err?.status === 400 ||
-        err?.status === 404 ||
-        err?.status === 429 ||
-        err?.status === 503 ||
-        err?.status === 504
-      ) {
+      const retryable = RETRYABLE_HTTP_STATUSES.has(err?.status) || isTransientNetworkError(err);
+      if (retryable && i < GEMINI_ATTEMPTS.length - 1) {
+        await sleep(300);
         continue;
       }
-      throw err;
+      if (!retryable) {
+        throw err;
+      }
     }
+  }
+
+  if (lastError && isTransientNetworkError(lastError)) {
+    const wrapped = new Error(
+      'Unable to reach Gemini AI right now (temporary network/demand issue). Falling back or please retry.'
+    ) as Error & { status?: number; code?: string };
+    wrapped.status = 503;
+    wrapped.code = 'AI_TEMPORARILY_UNAVAILABLE';
+    throw wrapped;
+  }
+
+  if (lastError && (lastError.status === 503 || lastError.status === 504)) {
+    lastError.code = 'AI_TEMPORARILY_UNAVAILABLE';
   }
 
   throw lastError || new Error('Failed to generate diagram with Gemini');

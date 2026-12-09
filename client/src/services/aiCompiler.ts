@@ -212,8 +212,22 @@ export function parsePromptToTopology(prompt: string): DiagramTopology {
   };
 }
 
+async function requestAIDiagramOnce(prompt: string, token: string | null) {
+  const res = await fetch(`${API_BASE_URL}/api/ai/diagram`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ prompt }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
 /**
- * Calls the backend Gemini AI endpoint and falls back cleanly only if unconfigured/offline.
+ * Calls the backend Gemini AI endpoint with automatic retry on transient spikes/fetch hiccups
+ * and falls back cleanly when AI is unconfigured/unavailable.
  */
 export async function generateDiagramFromPrompt(prompt: string): Promise<{
   topology: DiagramTopology;
@@ -222,16 +236,14 @@ export async function generateDiagramFromPrompt(prompt: string): Promise<{
 }> {
   const token = useCanvasStore.getState().authToken;
   try {
-    const res = await fetch(`${API_BASE_URL}/api/ai/diagram`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ prompt }),
-    });
+    let { res, data } = await requestAIDiagramOnce(prompt, token);
 
-    const data = await res.json().catch(() => ({}));
+    // Retry once automatically on transient high-demand (429/503) or gateway timeout (502/504)
+    if (!res.ok && [429, 502, 503, 504].includes(res.status) && data?.code !== 'AI_NOT_CONFIGURED') {
+      await new Promise((r) => setTimeout(r, 800));
+      ({ res, data } = await requestAIDiagramOnce(prompt, token));
+    }
+
     if (res.ok && data?.topology) {
       return {
         topology: data.topology as DiagramTopology,
@@ -240,7 +252,7 @@ export async function generateDiagramFromPrompt(prompt: string): Promise<{
       };
     }
 
-    if (res.status === 503 || data?.code === 'AI_NOT_CONFIGURED') {
+    if (res.status === 503 || res.status === 502 || res.status === 504 || data?.code === 'AI_NOT_CONFIGURED') {
       return {
         topology: parsePromptToTopology(prompt),
         source: 'fallback',
@@ -249,7 +261,7 @@ export async function generateDiagramFromPrompt(prompt: string): Promise<{
 
     throw new Error(data?.error || `AI generation failed (${res.status})`);
   } catch (err: any) {
-    if (err instanceof TypeError) {
+    if (err instanceof TypeError || String(err?.message || '').toLowerCase().includes('fetch')) {
       return {
         topology: parsePromptToTopology(prompt),
         source: 'fallback',
