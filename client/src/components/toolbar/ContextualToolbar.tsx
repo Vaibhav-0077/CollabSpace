@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Trash2, Copy, LayoutGrid, AlignLeft, AlignCenter, AlignRight, Boxes, Ungroup, PencilLine, Play } from 'lucide-react';
+import { Trash2, Copy, LayoutGrid, AlignLeft, AlignCenter, AlignRight, Boxes, Ungroup, PencilLine, Play, Type } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { PASTEL_COLORS, STROKE_COLORS } from '../../types/canvas';
 
@@ -21,6 +21,7 @@ interface ContextualToolbarProps {
   onToggleRough?: () => void;
   onRenameFrame?: (title: string) => void;
   onPresentFromFrame?: (frameId: string) => void;
+  onEditText?: () => void;
 }
 
 export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
@@ -41,6 +42,7 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   onToggleRough,
   onRenameFrame,
   onPresentFromFrame,
+  onEditText,
 }) => {
   const selectedObject = useCanvasStore((state) => state.selectedObject);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -223,6 +225,27 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
 
         {/* Action Buttons: Tidy-Up, Duplicate, Delete */}
         <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
+          {hasText && !isFrame && onEditText && (
+            <button
+              type="button"
+              className="dock-tool-btn"
+              style={{
+                width: 'auto',
+                padding: '0 8px',
+                height: '28px',
+                gap: '4px',
+                color: 'var(--accent-primary)',
+                fontSize: '11.5px',
+                fontWeight: 600,
+              }}
+              onClick={onEditText}
+              title="Edit Text Label (or Double-Click / Press Enter)"
+            >
+              <Type size={13} />
+              <span>Edit Text</span>
+            </button>
+          )}
+
           {isFrame && selectedObject.id && onPresentFromFrame && (
             <button
               type="button"

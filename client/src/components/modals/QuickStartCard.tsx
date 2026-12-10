@@ -1,7 +1,7 @@
 import React from 'react';
 import { MousePointer2, StickyNote, Share2, Cloud, GitBranch, Target, LayoutTemplate } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
-import type { TemplateId } from '../../utils/templates';
+import { TEMPLATE_LIST, type TemplateId } from '../../utils/templates';
 
 interface QuickStartCardProps {
   onSelectTemplate?: (id: TemplateId) => void;
@@ -67,7 +67,7 @@ export const QuickStartCard: React.FC<QuickStartCardProps> = ({ onSelectTemplate
               }
             >
               <LayoutTemplate size={12} />
-              <span>Preview All</span>
+              <span>Preview All ({TEMPLATE_LIST.length})</span>
             </button>
           </div>
           <div className="quick-start-template-pills">
