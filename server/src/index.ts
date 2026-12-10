@@ -448,6 +448,19 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     }
   });
 
+  // Presentation Mode Sync (Live broadcast presenter state across collaborators)
+  socket.on('presentation_update', ({ isPresenting, slideIndex, frameId }) => {
+    const result = roomManager.setPresentationState(
+      socket.id,
+      Boolean(isPresenting),
+      slideIndex ?? 0,
+      frameId
+    );
+    if (result) {
+      io.to(result.roomId).emit('presentation_updated', result.presentation);
+    }
+  });
+
   // Disconnection cleanup
   socket.on('disconnect', () => {
     const result = roomManager.removeUser(socket.id);
@@ -455,6 +468,9 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
       socket.to(result.roomId).emit('user_left', { socketId: socket.id });
       for (const objectId of result.releasedLocks) {
         socket.to(result.roomId).emit('object_unlocked', { objectId });
+      }
+      if (result.presentationCleared) {
+        io.to(result.roomId).emit('presentation_updated', null);
       }
     }
   });

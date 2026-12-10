@@ -34,6 +34,14 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface ActivePresentation {
+  presenterSocketId: string;
+  presenterName: string;
+  slideIndex: number;
+  frameId?: string;
+  isPresenting: boolean;
+}
+
 export interface RoomState {
   roomId: string;
   title: string;
@@ -44,6 +52,7 @@ export interface RoomState {
   locks: Record<string, EphemeralLock>;
   objects: Record<string, CanvasObjectData>;
   messages: ChatMessage[];
+  activePresentation?: ActivePresentation | null;
   seqId: number;
 }
 
@@ -81,6 +90,7 @@ export interface ClientToServerEvents {
   chat_message: (data: { text?: string; imageUrl?: string }) => void;
   edit_message: (data: { id: string; text: string }) => void;
   delete_message: (data: { id: string }) => void;
+  presentation_update: (data: { isPresenting: boolean; slideIndex?: number; frameId?: string }) => void;
 }
 
 export interface ServerToClientEvents {
@@ -107,5 +117,6 @@ export interface ServerToClientEvents {
   chat_message: (message: ChatMessage) => void;
   message_edited: (data: { id: string; text: string; edited: boolean }) => void;
   message_deleted: (data: { id: string }) => void;
+  presentation_updated: (presentation: ActivePresentation | null) => void;
   session_expired: (data: { message: string }) => void;
 }

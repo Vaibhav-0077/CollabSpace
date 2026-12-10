@@ -5,6 +5,7 @@ import {
   EphemeralLock,
   CanvasObjectData,
   ChatMessage,
+  ActivePresentation,
   WorkspaceSummary,
 } from '../types.js';
 import { verifyAuthToken } from '../auth/authService.js';
@@ -48,6 +49,7 @@ class RoomManager {
       locks: {},
       objects: {},
       messages: [],
+      activePresentation: null,
       seqId: 0,
     };
   }
@@ -118,6 +120,7 @@ class RoomManager {
               locks: {},
               objects,
               messages,
+              activePresentation: null,
               seqId: boardDoc?.seqId || objectDocs.length,
             };
 
@@ -421,7 +424,9 @@ class RoomManager {
     return Date.now() - session.guestStartedAt < FREE_MEETING_LIMIT_MS;
   }
 
-  public removeUser(socketId: string): { roomId: string; releasedLocks: string[] } | null {
+  public removeUser(
+    socketId: string
+  ): { roomId: string; releasedLocks: string[]; presentationCleared: boolean } | null {
     this.socketSessions.delete(socketId);
     const roomId = this.socketToRoom.get(socketId);
     if (!roomId) return null;
@@ -431,6 +436,12 @@ class RoomManager {
     if (!room) return null;
 
     delete room.users[socketId];
+
+    let presentationCleared = false;
+    if (room.activePresentation?.presenterSocketId === socketId) {
+      room.activePresentation = null;
+      presentationCleared = true;
+    }
 
     // Release any locks held by this disconnected user
     const releasedLocks: string[] = [];
@@ -443,13 +454,14 @@ class RoomManager {
 
     if (Object.keys(room.users).length === 0) {
       room.locks = {};
+      room.activePresentation = null;
       // Evict persisted empty-user rooms from RAM when DB is available so RAM stays bounded
       if (isDatabaseConnected() && Object.keys(room.objects).length === 0 && room.messages.length === 0) {
         this.rooms.delete(roomId);
       }
     }
 
-    return { roomId, releasedLocks };
+    return { roomId, releasedLocks, presentationCleared };
   }
 
   public updateCursor(socketId: string, x: number, y: number): { roomId: string } | null {
@@ -864,6 +876,37 @@ class RoomManager {
     }
 
     return { roomId, id: messageId };
+  }
+
+  public setPresentationState(
+    socketId: string,
+    isPresenting: boolean,
+    slideIndex = 0,
+    frameId?: string
+  ): { roomId: string; presentation: ActivePresentation | null } | null {
+    const roomId = this.socketToRoom.get(socketId);
+    if (!roomId) return null;
+    const room = this.rooms.get(roomId);
+    const user = room?.users[socketId];
+    if (!room || !user) return null;
+
+    if (!isPresenting) {
+      if (room.activePresentation && room.activePresentation.presenterSocketId !== socketId) {
+        return null;
+      }
+      room.activePresentation = null;
+      return { roomId, presentation: null };
+    }
+
+    const nextPresentation: ActivePresentation = {
+      presenterSocketId: socketId,
+      presenterName: user.nickname,
+      slideIndex: Math.max(0, Math.floor(slideIndex)),
+      ...(frameId ? { frameId } : {}),
+      isPresenting: true,
+    };
+    room.activePresentation = nextPresentation;
+    return { roomId, presentation: nextPresentation };
   }
 
   public getRoomIdForSocket(socketId: string): string | undefined {
