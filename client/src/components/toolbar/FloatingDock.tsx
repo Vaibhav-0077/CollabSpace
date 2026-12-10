@@ -10,6 +10,7 @@ import {
   Eraser,
   Type, 
   MoveRight, 
+  Frame,
   Image as ImageIcon,
   Flame,
   Sparkles, 
@@ -235,6 +236,16 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
       >
         <MoveRight size={16} />
         <span className="tool-tooltip">Magnetic Connector <kbd>A</kbd></span>
+      </button>
+
+      <button
+        type="button"
+        className={`dock-tool-btn ${activeTool === 'frame' ? 'active' : ''} ${isEditLocked ? 'dock-tool-locked' : ''}`}
+        onClick={() => handleToolSelect('frame')}
+        aria-label="Slide Frame"
+      >
+        <Frame size={16} />
+        <span className="tool-tooltip">Slide Frame <kbd>F</kbd></span>
       </button>
 
       <input

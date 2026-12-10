@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Trash2, Copy, LayoutGrid, AlignLeft, AlignCenter, AlignRight, Boxes, Ungroup, PencilLine } from 'lucide-react';
+import { Trash2, Copy, LayoutGrid, AlignLeft, AlignCenter, AlignRight, Boxes, Ungroup, PencilLine, Play } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { PASTEL_COLORS, STROKE_COLORS } from '../../types/canvas';
 
@@ -19,6 +19,8 @@ interface ContextualToolbarProps {
   onUngroup?: () => void;
   onTidyUp?: () => void;
   onToggleRough?: () => void;
+  onRenameFrame?: (title: string) => void;
+  onPresentFromFrame?: (frameId: string) => void;
 }
 
 export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
@@ -37,6 +39,8 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   onUngroup,
   onTidyUp,
   onToggleRough,
+  onRenameFrame,
+  onPresentFromFrame,
 }) => {
   const selectedObject = useCanvasStore((state) => state.selectedObject);
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -65,7 +69,8 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
   const isTextbox = selectedObject.type === 'textbox' || selectedObject.type === 'i-text';
   const isGroup = selectedObject.type === 'group';
   const isConnector = !!selectedObject.isConnector;
-  const hasShape = (!isTextbox || isGroup) && !isConnector;
+  const isFrame = !!selectedObject.isFrame;
+  const hasShape = (!isTextbox || isGroup) && !isConnector && !isFrame;
   const hasText = isTextbox || isGroup || selectedObject.fontSize !== undefined;
 
   // Compute collision-free position: above rotate handle by default, flipping below near top header
@@ -169,8 +174,29 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
           </div>
         )}
 
-        {/* Stroke Colors (if shape or connector arrow) */}
-        {(hasShape || isConnector) && (
+        {/* Slide Frame Title Input */}
+        {isFrame && onRenameFrame && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span className="contextual-label">Slide</span>
+            <input
+              type="text"
+              className="contextual-frame-input"
+              value={selectedObject.frameTitle ?? ''}
+              maxLength={60}
+              placeholder="Slide title..."
+              onChange={(e) => onRenameFrame(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
+              }}
+            />
+            <div className="dock-divider" style={{ height: '18px' }} />
+          </div>
+        )}
+
+        {/* Stroke Colors (if shape, connector, or slide frame) */}
+        {(hasShape || isConnector || isFrame) && (
           <>
             {hasShape && <div className="dock-divider" style={{ height: '18px' }} />}
             <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
@@ -197,7 +223,20 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
 
         {/* Action Buttons: Tidy-Up, Duplicate, Delete */}
         <div style={{ display: 'flex', gap: '2px', alignItems: 'center' }}>
-          {onTidyUp && !isConnector && (
+          {isFrame && selectedObject.id && onPresentFromFrame && (
+            <button
+              type="button"
+              className="dock-tool-btn"
+              style={{ width: 'auto', padding: '0 8px', height: '28px', gap: '4px', color: '#10b981', fontSize: '11.5px', fontWeight: 600 }}
+              onClick={() => onPresentFromFrame(selectedObject.id!)}
+              title="Start Presentation from this Slide"
+            >
+              <Play size={12} />
+              <span>Present</span>
+            </button>
+          )}
+
+          {onTidyUp && !isConnector && !isFrame && (
             <button
               type="button"
               className="dock-tool-btn"
@@ -209,7 +248,7 @@ export const ContextualToolbar: React.FC<ContextualToolbarProps> = ({
             </button>
           )}
 
-          {onToggleRough && (
+          {onToggleRough && !isFrame && (
             <button
               type="button"
               className={`dock-tool-btn ${selectedObject.isRough ? 'active' : ''}`}

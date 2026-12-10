@@ -20,7 +20,8 @@ import {
   ChevronDown,
   ExternalLink,
   Grid,
-  FolderOpen
+  FolderOpen,
+  Presentation
 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { socketService } from '../../services/socketService';
@@ -31,6 +32,7 @@ interface TopBarProps {
   onExportJSON: () => void;
   onImportJSONFile: (file: File) => void;
   onCopyImage: () => Promise<boolean>;
+  onStartPresentation: () => void;
   centerContent?: React.ReactNode;
 }
 
@@ -40,6 +42,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportJSON,
   onImportJSONFile,
   onCopyImage,
+  onStartPresentation,
   centerContent,
 }) => {
   const [openMenu, setOpenMenu] = useState<'account' | 'export' | 'settings' | 'collaborators' | null>(null);
@@ -535,7 +538,17 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="dock-divider" style={{ height: '20px' }} />
 
-        {/* Collaboration: Share & Export */}
+        {/* Collaboration: Present, Share & Export */}
+        <button
+          type="button"
+          className="topbar-present-btn"
+          onClick={onStartPresentation}
+          title="Start Slide Presentation Mode"
+        >
+          <Presentation size={14} />
+          <span>Present</span>
+        </button>
+
         <button
           type="button"
           className="topbar-share-btn"
