@@ -292,11 +292,34 @@ const CUSTOM_SERIALIZE_PROPS = [
   'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor',
   'isRough', 'isSticky', 'isCompoundShape', 'isDiagramPath', 'preserveFill',
   'isFrame', 'frameTitle', 'perPixelTargetFind',
-  'strokeLineCap', 'strokeLineJoin', 'subTargetCheck', 'src',
+  'strokeLineCap', 'strokeLineJoin', 'subTargetCheck', 'interactive', 'editable', 'src',
 ];
 
 const isTextObject = (obj: any): boolean =>
   Boolean(obj && (obj.type === 'textbox' || obj.type === 'i-text'));
+
+function prepareHydratedObject(obj: any) {
+  if (!obj) return;
+  if (obj.isConnector || obj.type === 'line') {
+    attachArrowHead(obj as Line);
+  }
+  if (obj.isFrame) {
+    obj.set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+  }
+  if (obj.type === 'group') {
+    const group = obj as Group;
+    if (group.getObjects().some((child) => isTextObject(child))) {
+      group.set({ subTargetCheck: true, interactive: false, objectCaching: false } as any);
+      group.getObjects().forEach((child: any) => {
+        if (isTextObject(child)) {
+          child.set({ editable: true });
+        } else if (!(group as any).isCompoundShape) {
+          child.set({ selectable: false, evented: false });
+        }
+      });
+    }
+  }
+}
 
 function applyStylePropertyToObject(
   obj: any,
@@ -445,12 +468,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const shapeStartPointRef = useRef<{ x: number; y: number } | null>(null);
   const currentDrawingObjectRef = useRef<FabricObject | null>(null);
   const updateSelectionStateRef = useRef<() => void>(() => {});
-  const fitToContentRef = useRef<() => void>(() => {});
+  const fitToContentRef = useRef<(maxFitZoom?: number) => void>(() => {});
   const resetZoomRef = useRef<() => void>(() => {});
   const lastMouseScenePointRef = useRef<{ x: number; y: number } | null>(null);
   const addImageFromURLRef = useRef<(dataUrl: string, x?: number, y?: number) => Promise<void>>(async () => {});
   const addDrawioShapeRef = useRef<(shapeId: DrawioShapeId, x?: number, y?: number) => void>(() => {});
   const openJSONFileRef = useRef<(file: File) => void>(() => {});
+  const beginInlineTextEditRef = useRef<(target: any, pointerEvent?: any) => boolean>(() => false);
+  const editingGroupRef = useRef<Group | null>(null);
   const presentationAnimRef = useRef<number | null>(null);
   const nextSlideRef = useRef<() => void>(() => {});
   const prevSlideRef = useRef<() => void>(() => {});
@@ -1160,6 +1185,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             originX: 'left',
             originY: 'top',
             subTargetCheck: true,
+            objectCaching: false,
             isSticky: true,
           } as any);
           canvas.add(stickyGroup);
@@ -1188,27 +1214,74 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
     };
 
-    // 4. Double Click: Allow writing text directly at cursor or centered inside shape (no box border while typing)
+    // 4. Double Click / Direct Inline Group Text Editing
+    const beginInlineTextEdit = (target: any, pointerEvent?: any): boolean => {
+      if (!target || blockIfLockedRef.current(true) || isPresentingRef.current) return false;
+
+      const resolvedGroup =
+        target.type === 'group'
+          ? (target as Group)
+          : isTextObject(target) && (target.group?.type === 'group' || target.parent?.type === 'group')
+            ? ((target.group || target.parent) as Group)
+            : null;
+
+      if (resolvedGroup) {
+        const textInGroup = resolvedGroup.getObjects().find((o) => isTextObject(o)) as Textbox | IText | undefined;
+        if (!textInGroup) return false;
+
+        resolvedGroup.getObjects().forEach((child: any) => {
+          if (!isTextObject(child)) {
+            child.set({ selectable: false, evented: false });
+          }
+        });
+        resolvedGroup.set({ interactive: true, objectCaching: false, dirty: true } as any);
+        editingGroupRef.current = resolvedGroup;
+
+        textInGroup.set({
+          editable: true,
+          selectable: true,
+          evented: true,
+          hasBorders: false,
+          hasControls: false,
+        });
+
+        canvas.setActiveObject(textInGroup);
+        textInGroup.enterEditing(pointerEvent);
+        if (!pointerEvent) {
+          textInGroup.selectAll();
+        }
+        textInGroup.hiddenTextarea?.focus();
+        setSelectedObject(null);
+        canvas.requestRenderAll();
+        return true;
+      }
+
+      if (isTextObject(target)) {
+        target.set({ editable: true, hasBorders: false, hasControls: false });
+        canvas.setActiveObject(target);
+        target.enterEditing(pointerEvent);
+        if (!pointerEvent) {
+          target.selectAll();
+        }
+        target.hiddenTextarea?.focus();
+        setSelectedObject(null);
+        canvas.requestRenderAll();
+        return true;
+      }
+
+      return false;
+    };
+    beginInlineTextEditRef.current = beginInlineTextEdit;
+
+    // 4. Double Click: Edit existing text/template label OR add new centered label inside shape
     const handleDoubleClick = (opt: any) => {
-      if (blockIfLockedRef.current(true)) return;
+      if (blockIfLockedRef.current(true) || isPresentingRef.current) return;
       const target = opt.target;
       const point = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
       if (!point) return;
 
-      if (target && isTextObject(target)) {
-        target.set({ hasBorders: false, hasControls: false });
-        canvas.setActiveObject(target);
-        target.enterEditing();
-        setSelectedObject(null);
-        canvas.requestRenderAll();
-        return;
-      }
-
-      if (target && target.type === 'group') {
-        const textInGroup = (target as Group).getObjects().find((o) => isTextObject(o));
-        if (textInGroup) {
-          (textInGroup as Textbox).enterEditing();
-          setSelectedObject(null);
+      if (target && (isTextObject(target) || target.type === 'group')) {
+        if (beginInlineTextEdit(target, opt.e)) {
           return;
         }
       }
@@ -1506,12 +1579,29 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.requestRenderAll();
     });
 
+    canvas.on('text:changed' as any, (e: any) => {
+      const target = e?.target;
+      if (!target) return;
+      const parentGroup = target.group || target.parent || editingGroupRef.current;
+      if (parentGroup && parentGroup.type === 'group') {
+        parentGroup.set({ objectCaching: false, dirty: true } as any);
+      }
+      canvas.requestRenderAll();
+    });
+
     canvas.on('text:editing:exited' as any, (e: any) => {
       const target = e?.target;
       if (!target) return;
 
+      const parentGroup = target.group || target.parent || editingGroupRef.current;
+      if (parentGroup && parentGroup.type === 'group') {
+        editingGroupRef.current = null;
+        parentGroup.set({ interactive: false, dirty: true } as any);
+        parentGroup.setCoords();
+      }
+
       const textContent = ((target.text as string) || '').trim();
-      if (!target.group && isTextObject(target) && textContent === '') {
+      if (!parentGroup && isTextObject(target) && textContent === '') {
         canvas.remove(target);
         if (canvas.getActiveObject() === target) {
           canvas.discardActiveObject();
@@ -1527,7 +1617,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       saveHistory();
 
       if (!isRemoteMutationRef.current) {
-        const syncTarget = target.group || target;
+        const syncTarget = parentGroup || target;
         if ((syncTarget as any)._isDrawingPreview) {
           delete (syncTarget as any)._isDrawingPreview;
           socketService.emitObjectAdded((syncTarget as any).toObject(CUSTOM_SERIALIZE_PROPS));
@@ -1562,12 +1652,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       if (!existing) {
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
-          if ((objData as any).isConnector) {
-            attachArrowHead(enlivened as Line);
-          }
-          if ((objData as any).isFrame) {
-            (enlivened as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
-          }
+          prepareHydratedObject(enlivened);
           if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
             (enlivened as FabricObject).set({
               selectable: false,
@@ -1599,11 +1684,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       if (shouldReplaceViaEnliven) {
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
-          if ((objData as any).isConnector || (enlivened as FabricObject).type === 'line') {
-            attachArrowHead(enlivened as Line);
-          }
-          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
-            (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
+          prepareHydratedObject(enlivened);
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+            (enlivened as FabricObject).set({
+              selectable: false,
+              evented: !(isEditLockedRef.current || isPresentingRef.current),
+            });
           }
           withRemoteMutation(() => {
             const stackIndex = canvas.getObjects().indexOf(existing);
@@ -1664,12 +1750,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
       const [enlivened] = await util.enlivenObjects([objData]);
       if (enlivened) {
-        if ((objData as any).isConnector) {
-          attachArrowHead(enlivened as Line);
-        }
-        if ((objData as any).isFrame) {
-          (enlivened as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
-        }
+        prepareHydratedObject(enlivened);
         if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
           (enlivened as FabricObject).set({
             selectable: false,
@@ -1718,13 +1799,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             if (parsed.objects && parsed.objects.length > 0) {
               const enlivened = await util.enlivenObjects(parsed.objects);
               enlivened.forEach((item) => {
-                if ((item as any).isConnector) {
-                  attachArrowHead(item as Line);
-                }
-                if (isEditLockedRef.current) {
+                prepareHydratedObject(item);
+                if (isEditLockedRef.current || isPresentingRef.current) {
                   (item as FabricObject).set({ selectable: false, evented: false });
                 }
                 canvas.add(item as FabricObject);
+                if ((item as any).isFrame) {
+                  canvas.sendObjectToBack(item as FabricObject);
+                }
                 socketService.emitObjectAdded(
                   (item as any).toObject(CUSTOM_SERIALIZE_PROPS)
                 );
@@ -1747,12 +1829,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       const list = Object.values(objects);
       const enlivened = await util.enlivenObjects(list);
       enlivened.forEach((item) => {
-        if ((item as any).isConnector) {
-          attachArrowHead(item as Line);
-        }
-        if ((item as any).isFrame) {
-          (item as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
-        }
+        prepareHydratedObject(item);
         if (isEditLockedRef.current || isPresentingRef.current) {
           (item as FabricObject).set({ selectable: false, evented: false });
         }
@@ -1808,10 +1885,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     // Keyboard Shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isFabricTextarea = activeEl?.dataset?.fabric === 'textarea';
       const isInputFocused =
         (e.target as HTMLElement).tagName === 'INPUT' ||
         (e.target as HTMLElement).tagName === 'TEXTAREA' ||
-        ((canvas.getActiveObject() as any)?.isEditing);
+        isFabricTextarea ||
+        Boolean((canvas.getActiveObject() as any)?.isEditing) ||
+        Boolean(editingGroupRef.current);
 
       if (isPresentingRef.current && !isInputFocused) {
         if (e.key === 'Escape') {
@@ -1897,11 +1978,20 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         }
       }
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && (e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'TEXTAREA') {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !isInputFocused) {
         const activeObj = canvas.getActiveObject();
         if (activeObj && !(activeObj as any).isEditing) {
           e.preventDefault();
           deleteSelected();
+        }
+      }
+
+      // Press Enter on a selected card/text object to start editing its label immediately
+      if (e.key === 'Enter' && !isInputFocused && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const activeObj = canvas.getActiveObject();
+        if (activeObj && beginInlineTextEdit(activeObj)) {
+          e.preventDefault();
+          return;
         }
       }
 
@@ -2577,6 +2667,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const created = injectTemplate(canvas, templateId);
     setActiveTool('select');
     syncAddedObjects(created);
+    requestAnimationFrame(() => fitToContentRef.current(1));
   }, [syncAddedObjects, setActiveTool, blockIfLocked]);
 
   // One-click Tidy Up & Auto-alignment
@@ -3211,12 +3302,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       enlivened.forEach((item) => {
-        if ((item as any).isConnector || item.type === 'line') {
-          attachArrowHead(item as Line);
-        }
-        if ((item as any).isFrame) {
-          item.set({ perPixelTargetFind: true, targetFindTolerance: 10 });
-        }
+        prepareHydratedObject(item);
         canvas.add(item);
         if ((item as any).isFrame) {
           canvas.sendObjectToBack(item);
@@ -3298,6 +3384,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     },
     [blockIfLocked, saveHistory]
   );
+
+  // Trigger inline text editing on the currently selected node/text
+  const editSelectedText = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const active = canvas.getActiveObject();
+    if (active) {
+      beginInlineTextEditRef.current(active);
+    }
+  }, []);
 
   // Smooth Camera Animation for Presentation Slides
   const animateToSlide = useCallback(
@@ -3466,6 +3562,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     changeSelectedArrowCurvature,
     changeSelectedArrowhead,
     renameSelectedFrame,
+    editSelectedText,
     deleteSelected,
     duplicateSelected,
     groupSelected,

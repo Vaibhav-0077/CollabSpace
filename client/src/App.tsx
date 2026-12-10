@@ -53,6 +53,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
     changeSelectedArrowCurvature,
     changeSelectedArrowhead,
     renameSelectedFrame,
+    editSelectedText,
     deleteSelected,
     duplicateSelected,
     groupSelected,
@@ -181,6 +182,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
           onChangeArrowhead={changeSelectedArrowhead}
           onRenameFrame={renameSelectedFrame}
           onPresentFromFrame={(frameId) => startPresentation(frameId)}
+          onEditText={editSelectedText}
           onDuplicate={duplicateSelected}
           onDelete={deleteSelected}
           onGroup={groupSelected}
