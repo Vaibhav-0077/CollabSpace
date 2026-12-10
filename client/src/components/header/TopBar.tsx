@@ -149,13 +149,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="brand-full-logo-img"
             />
           </div>
-          <div className="brand-icon-wrapper brand-icon-mobile">
-            <img
-              src="/collabspace-icon.png"
-              alt="CollabSpace"
-              className="brand-icon-img"
-            />
-          </div>
         </div>
 
         <div className="dock-divider" style={{ height: '16px' }} />
