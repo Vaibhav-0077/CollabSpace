@@ -39,6 +39,11 @@ import { initRoughPatch } from '../utils/roughRenderer';
 import { injectTemplate, type TemplateId } from '../utils/templates';
 import { createDrawioShape, type DrawioShapeId } from '../utils/shapeLibrary';
 import { parseBoardJsonText, prepareImportedObjects } from '../utils/boardJson';
+import {
+  getOrderedSlides,
+  computeFitViewport,
+  drawFrameHeaderOverlay,
+} from '../utils/presentation';
 
 // Initialize Rough.js hand-drawn sketch renderers
 initRoughPatch();
@@ -286,6 +291,7 @@ const CUSTOM_SERIALIZE_PROPS = [
   'fontSize', 'fontFamily', 'textAlign', 'isConnector', 'isCurved',
   'curvature', 'arrowhead', 'fromId', 'toId', 'fromAnchor', 'toAnchor',
   'isRough', 'isSticky', 'isCompoundShape', 'isDiagramPath', 'preserveFill',
+  'isFrame', 'frameTitle', 'perPixelTargetFind',
   'strokeLineCap', 'strokeLineJoin', 'subTargetCheck', 'src',
 ];
 
@@ -372,11 +378,14 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     nickname,
     userColor,
     isEditLocked,
+    isPresenting,
     setIsMeetingLimitModalOpen,
   } = useCanvasStore();
 
   const isEditLockedRef = useRef(isEditLocked);
   isEditLockedRef.current = isEditLocked;
+  const isPresentingRef = useRef(isPresenting);
+  isPresentingRef.current = isPresenting;
   const boardIdRef = useRef(boardId);
   boardIdRef.current = boardId;
   const prevBoardIdRef = useRef(boardId);
@@ -442,6 +451,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const addImageFromURLRef = useRef<(dataUrl: string, x?: number, y?: number) => Promise<void>>(async () => {});
   const addDrawioShapeRef = useRef<(shapeId: DrawioShapeId, x?: number, y?: number) => void>(() => {});
   const openJSONFileRef = useRef<(file: File) => void>(() => {});
+  const presentationAnimRef = useRef<number | null>(null);
+  const nextSlideRef = useRef<() => void>(() => {});
+  const prevSlideRef = useRef<() => void>(() => {});
+  const stopPresentationRef = useRef<() => void>(() => {});
 
   // Laser Pointer & Spotlight State
   const isLaserActiveRef = useRef<boolean>(false);
@@ -714,7 +727,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         isSpacePressedRef.current ||
         e.button === 1 ||
         activeToolRef.current === 'hand' ||
-        (isEditLockedRef.current && e.button === 0)
+        ((isEditLockedRef.current || isPresentingRef.current) &&
+          e.button === 0 &&
+          activeToolRef.current !== 'laser')
       ) {
         breakFollowModeRef.current();
         isPanningRef.current = true;
@@ -726,13 +741,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       if (e.button !== 0) return; // Left mouse button only
-      if (isEditLockedRef.current) return;
 
       const currentTool = activeToolRef.current;
       const point = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
       if (!point) return;
 
-      // Laser Pointer / Spotlight Tool: Click to pulse or start drawing glowing presentation beam
+      // Laser Pointer / Spotlight Tool: Click to pulse or start drawing glowing presentation beam (allowed even in View-Only / Presentation)
       if (currentTool === 'laser') {
         isLaserActiveRef.current = true;
         const color = userColor || '#ef4444';
@@ -741,6 +755,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         socketService.emitCursorMove(Math.round(point.x), Math.round(point.y));
         return;
       }
+
+      if (isEditLockedRef.current || isPresentingRef.current) return;
 
       // Object Eraser Tool: Click or swipe to dim & remove touched objects
       if (currentTool === 'eraser') {
@@ -779,7 +795,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       // Excalidraw Shape Drawing: Click on screen & swipe/drag to create
-      if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow'].includes(currentTool)) {
+      if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow', 'frame'].includes(currentTool)) {
         isDrawingShapeRef.current = true;
         shapeStartPointRef.current = { x: point.x, y: point.y };
 
@@ -860,6 +876,31 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             selectable: false,
             evented: false,
           } as any);
+        } else if (currentTool === 'frame') {
+          const existingFrameCount = canvas.getObjects().filter((o: any) => o.isFrame).length;
+          shape = new Rect({
+            id: nanoid(8),
+            left: point.x,
+            top: point.y,
+            originX: 'left',
+            originY: 'top',
+            width: 2,
+            height: 2,
+            fill: 'transparent',
+            stroke: stroke === '#1e293b' ? '#6366f1' : stroke,
+            strokeWidth: 2,
+            strokeDashArray: [8, 6],
+            rx: 12,
+            ry: 12,
+            strokeUniform: true,
+            perPixelTargetFind: true,
+            targetFindTolerance: 10,
+            isFrame: true,
+            frameTitle: `Slide ${existingFrameCount + 1}`,
+            isRough: false,
+            selectable: false,
+            evented: false,
+          } as any);
         } else if (currentTool === 'arrow') {
           const nearStart = findNearestAnchor(point.x, point.y, canvas);
           let startX = point.x;
@@ -925,7 +966,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           const w = Math.max(2, Math.abs(point.x - start.x));
           const h = Math.max(2, Math.abs(point.y - start.y));
 
-          if (tool === 'rectangle' || tool === 'sticky') {
+          if (tool === 'rectangle' || tool === 'sticky' || tool === 'frame') {
             currentObj.set({ left, top, width: w, height: h, dirty: true });
           } else if (tool === 'circle') {
             const radius = Math.max(w, h) / 2;
@@ -1071,6 +1112,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             (currentObj as any)._roughCacheKey = null;
           } else if (tool === 'sticky') {
             currentObj.set({ left: start.x - 80, top: start.y - 80, width: 160, height: 160, dirty: true });
+          } else if (tool === 'frame') {
+            currentObj.set({ left: start.x - 480, top: start.y - 270, width: 960, height: 540, dirty: true });
           } else if (tool === 'arrow') {
             (currentObj as Line).set({ x1: start.x, y1: start.y, x2: start.x + 130, y2: start.y });
           }
@@ -1124,6 +1167,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           saveHistory();
         } else {
           delete (currentObj as any)._isDrawingPreview;
+          if (tool === 'frame') {
+            canvas.sendObjectToBack(currentObj);
+          }
           canvas.setActiveObject(currentObj);
           saveHistory();
           socketService.emitObjectAdded(
@@ -1275,7 +1321,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       const isMultiple = activeObj.type === 'activeselection';
       const isGroup = activeObj.type === 'group';
       const isSticky = !!(activeObj as any).isSticky;
-      const isRough = (activeObj as any).isRough ?? useCanvasStore.getState().roughMode;
+      const isFrame = !!(activeObj as any).isFrame;
+      const frameTitle = typeof (activeObj as any).frameTitle === 'string' ? (activeObj as any).frameTitle : undefined;
+      const isRough = isFrame ? false : ((activeObj as any).isRough ?? useCanvasStore.getState().roughMode);
 
       setSelectedObject({
         id: objId,
@@ -1299,6 +1347,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         isMultiple,
         isGroup,
         isSticky,
+        isFrame,
+        frameTitle,
         canGroup: isMultiple,
         canUngroup: isGroup && !isSticky,
         isRough,
@@ -1368,6 +1418,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.on('object:rotating', updateSelectionState);
     canvas.on('object:resizing', updateSelectionState);
     canvas.on('selection:created', updateSelectionState);
+    canvas.on('after:render', () => drawFrameHeaderOverlay(canvas, isPresentingRef.current));
     canvas.on('selection:updated', updateSelectionState);
     canvas.on('selection:cleared', () => {
       clearAnchorPoints(canvas);
@@ -1514,12 +1565,21 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           if ((objData as any).isConnector) {
             attachArrowHead(enlivened as Line);
           }
-          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
-            (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
+          if ((objData as any).isFrame) {
+            (enlivened as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+          }
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+            (enlivened as FabricObject).set({
+              selectable: false,
+              evented: !(isEditLockedRef.current || isPresentingRef.current),
+            });
           }
           withRemoteMutation(() => {
             if (!canvas.getObjects().some((o: any) => o.id === objData.id)) {
               canvas.add(enlivened as FabricObject);
+              if ((objData as any).isFrame) {
+                canvas.sendObjectToBack(enlivened as FabricObject);
+              }
             }
           });
         }
@@ -1571,8 +1631,15 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           (existing as any)._roughDrawables = null;
           (existing as any)._roughCacheKey = null;
           existing.set('dirty', true);
-          if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
-            existing.set({ selectable: false, evented: !isEditLockedRef.current });
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+            existing.set({
+              selectable: false,
+              evented: !(isEditLockedRef.current || isPresentingRef.current),
+            });
+          }
+          if ((existing as any).isFrame) {
+            existing.set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+            canvas.sendObjectToBack(existing);
           }
           existing.setCoords();
           updateAttachedConnectors(existing, canvas);
@@ -1600,12 +1667,21 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         if ((objData as any).isConnector) {
           attachArrowHead(enlivened as Line);
         }
-        if (isEditLockedRef.current || activeToolRef.current === 'eraser') {
-          (enlivened as FabricObject).set({ selectable: false, evented: !isEditLockedRef.current });
+        if ((objData as any).isFrame) {
+          (enlivened as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+        }
+        if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+          (enlivened as FabricObject).set({
+            selectable: false,
+            evented: !(isEditLockedRef.current || isPresentingRef.current),
+          });
         }
         withRemoteMutation(() => {
           if (!canvas.getObjects().some((o: any) => o.id === objData.id)) {
             canvas.add(enlivened as FabricObject);
+            if ((objData as any).isFrame) {
+              canvas.sendObjectToBack(enlivened as FabricObject);
+            }
           }
         });
         canvas.requestRenderAll();
@@ -1674,10 +1750,16 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         if ((item as any).isConnector) {
           attachArrowHead(item as Line);
         }
-        if (isEditLockedRef.current) {
+        if ((item as any).isFrame) {
+          (item as FabricObject).set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+        }
+        if (isEditLockedRef.current || isPresentingRef.current) {
           (item as FabricObject).set({ selectable: false, evented: false });
         }
         canvas.add(item as FabricObject);
+        if ((item as any).isFrame) {
+          canvas.sendObjectToBack(item as FabricObject);
+        }
       });
       canvas.requestRenderAll();
       isRemoteMutationRef.current = false;
@@ -1726,6 +1808,40 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
     // Keyboard Shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
+      const isInputFocused =
+        (e.target as HTMLElement).tagName === 'INPUT' ||
+        (e.target as HTMLElement).tagName === 'TEXTAREA' ||
+        ((canvas.getActiveObject() as any)?.isEditing);
+
+      if (isPresentingRef.current && !isInputFocused) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          stopPresentationRef.current();
+          return;
+        }
+        if (
+          e.key === 'ArrowRight' ||
+          e.key === 'ArrowDown' ||
+          e.key === 'PageDown' ||
+          e.code === 'Space'
+        ) {
+          e.preventDefault();
+          nextSlideRef.current();
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+          e.preventDefault();
+          prevSlideRef.current();
+          return;
+        }
+        if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'l') {
+          e.preventDefault();
+          setActiveTool(activeToolRef.current === 'laser' ? 'hand' : 'laser');
+          return;
+        }
+        return;
+      }
+
       if (e.code === 'Space' && !isSpacePressedRef.current && (e.target as HTMLElement).tagName !== 'INPUT') {
         isSpacePressedRef.current = true;
         canvas.defaultCursor = 'grab';
@@ -1802,11 +1918,6 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       }
 
       // Excalidraw Single-Key Tool Shortcuts & Page Scroll / Nudge
-      const isInputFocused =
-        (e.target as HTMLElement).tagName === 'INPUT' ||
-        (e.target as HTMLElement).tagName === 'TEXTAREA' ||
-        ((canvas.getActiveObject() as any)?.isEditing);
-
       if (!isInputFocused) {
         const activeObj = canvas.getActiveObject();
         if (!activeObj) {
@@ -1902,7 +2013,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       if (!isInputFocused && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (['r', 'o', 'd', 's', 'p', 'e', 't', 'a'].includes(k) && isEditLockedRef.current) {
+        if (['r', 'o', 'd', 's', 'p', 'e', 't', 'a', 'f'].includes(k) && isEditLockedRef.current) {
           e.preventDefault();
           blockIfLockedRef.current(true);
           return;
@@ -1917,6 +2028,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         else if (k === 'e') setActiveTool('eraser');
         else if (k === 't') setActiveTool('text');
         else if (k === 'a') setActiveTool('arrow');
+        else if (k === 'f') setActiveTool('frame');
         else if (k === 'l') setActiveTool('laser');
         else if (e.key === 'Escape') {
           if (useCanvasStore.getState().followingSocketId !== null) {
@@ -2043,6 +2155,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         container.removeEventListener('drop', handleDrop);
       }
       resizeObserver.disconnect();
+      if (presentationAnimRef.current !== null) {
+        cancelAnimationFrame(presentationAnimRef.current);
+        presentationAnimRef.current = null;
+      }
       socketService.onUserViewport = undefined;
       canvas.dispose();
       canvasRef.current = null;
@@ -2075,12 +2191,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     canvas.requestRenderAll();
   }, [roughMode]);
 
-  // Enforce Read-Only Canvas Lock when 1-Hour Free Meeting Timer Expires
+  // Enforce Read-Only Canvas Lock when 1-Hour Free Meeting Timer Expires OR Presentation Mode is active
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    if (isEditLocked) {
+    const locked = isEditLocked || isPresenting;
+    if (locked) {
       const active = canvas.getActiveObject();
       if (active && (active as any).isEditing) {
         (active as any).exitEditing();
@@ -2090,8 +2207,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       clearAnchorPoints(canvas);
       canvas.isDrawingMode = false;
       canvas.selection = false;
-      canvas.defaultCursor = 'grab';
-      canvas.setCursor('grab');
+      canvas.defaultCursor = activeToolRef.current === 'laser' ? 'crosshair' : 'grab';
+      canvas.setCursor(canvas.defaultCursor);
       canvas.getObjects().forEach((obj: any) => {
         obj.set({ selectable: false, evented: false });
       });
@@ -2115,7 +2232,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.setCursor('default');
       canvas.requestRenderAll();
     }
-  }, [isEditLocked, setSelectedObject, setActiveTool]);
+  }, [isEditLocked, isPresenting, setSelectedObject, setActiveTool]);
 
   // Sync tool mode changes
   useEffect(() => {
@@ -2132,10 +2249,11 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.requestRenderAll();
     }
 
-    if (isEditLocked) {
+    if (isEditLocked || isPresenting) {
       canvas.isDrawingMode = false;
       canvas.selection = false;
       canvas.defaultCursor = activeTool === 'laser' ? 'crosshair' : 'grab';
+      canvas.hoverCursor = canvas.defaultCursor;
       canvas.setCursor(canvas.defaultCursor);
       return;
     }
@@ -2180,7 +2298,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.hoverCursor = 'crosshair';
       canvas.setCursor('crosshair');
       canvas.requestRenderAll();
-    } else if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow', 'text'].includes(activeTool)) {
+    } else if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow', 'text', 'frame'].includes(activeTool)) {
       canvas.isDrawingMode = false;
       canvas.selection = false;
       canvas.defaultCursor = 'crosshair';
@@ -2193,7 +2311,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       canvas.hoverCursor = 'move';
       canvas.setCursor('default');
     }
-  }, [activeTool, isEditLocked, selectedStroke, strokeWidth]);
+  }, [activeTool, isEditLocked, isPresenting, selectedStroke, strokeWidth]);
 
   // Center coordinate calculator for newly added shapes
   const getCanvasCenter = useCallback(() => {
@@ -3096,7 +3214,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         if ((item as any).isConnector || item.type === 'line') {
           attachArrowHead(item as Line);
         }
+        if ((item as any).isFrame) {
+          item.set({ perPixelTargetFind: true, targetFindTolerance: 10 });
+        }
         canvas.add(item);
+        if ((item as any).isFrame) {
+          canvas.sendObjectToBack(item);
+        }
       });
 
       canvas.requestRenderAll();
@@ -3157,6 +3281,170 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   );
   openJSONFileRef.current = openJSONFile;
 
+  // Rename selected Presentation Slide Frame
+  const renameSelectedFrame = useCallback(
+    (newTitle: string) => {
+      if (blockIfLocked()) return;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject() as any;
+      if (!active || !active.isFrame) return;
+
+      active.set({ frameTitle: newTitle.slice(0, 60), dirty: true });
+      canvas.requestRenderAll();
+      saveHistory();
+      updateSelectionStateRef.current();
+      socketService.emitObjectModified(active.toObject(CUSTOM_SERIALIZE_PROPS));
+    },
+    [blockIfLocked, saveHistory]
+  );
+
+  // Smooth Camera Animation for Presentation Slides
+  const animateToSlide = useCallback(
+    (requestedIndex: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+
+      const slides = getOrderedSlides(canvas);
+      const store = useCanvasStore.getState();
+      store.setPresentationSlides(
+        slides.map((s) => ({ id: s.id, title: s.title, index: s.index, isFallback: s.isFallback }))
+      );
+      if (slides.length === 0) return;
+
+      const clampedIndex = Math.max(0, Math.min(slides.length - 1, requestedIndex));
+      const targetSlide = slides[clampedIndex];
+      store.setCurrentSlideIndex(clampedIndex);
+
+      if (store.isBroadcastPresenting) {
+        socketService.emitPresentationUpdate({
+          isPresenting: true,
+          slideIndex: clampedIndex,
+          frameId: targetSlide.isFallback ? undefined : targetSlide.id,
+        });
+      }
+
+      if (presentationAnimRef.current !== null) {
+        cancelAnimationFrame(presentationAnimRef.current);
+        presentationAnimRef.current = null;
+      }
+
+      const screenW = canvas.getWidth();
+      const screenH = canvas.getHeight();
+      const target = computeFitViewport(targetSlide, screenW, screenH);
+
+      const curVpt = canvas.viewportTransform || [1, 0, 0, 1, 0, 0];
+      const startZoom = Math.max(0.1, curVpt[0] || 1);
+      const startSceneCenterX = (screenW / 2 - curVpt[4]) / startZoom;
+      const startSceneCenterY = (screenH / 2 - curVpt[5]) / startZoom;
+      const endSceneCenterY = (screenH / 2 - target.vptY) / target.zoom;
+
+      const durationMs = 360;
+      const startTime = performance.now();
+
+      const step = (now: number) => {
+        const rawT = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - rawT, 3);
+
+        const curZoom = startZoom * Math.pow(target.zoom / startZoom, eased);
+        const curCenterX = startSceneCenterX + (target.sceneCenterX - startSceneCenterX) * eased;
+        const curCenterY = startSceneCenterY + (endSceneCenterY - startSceneCenterY) * eased;
+        const vptX = screenW / 2 - curCenterX * curZoom;
+        const vptY = screenH / 2 - curCenterY * curZoom;
+
+        canvas.setViewportTransform([curZoom, 0, 0, curZoom, vptX, vptY]);
+        setCanvasVpt([curZoom, 0, 0, curZoom, vptX, vptY]);
+        setZoom(Math.round(curZoom * 100) / 100);
+        canvas.requestRenderAll();
+
+        if (rawT < 1) {
+          broadcastViewportRef.current();
+          presentationAnimRef.current = requestAnimationFrame(step);
+        } else {
+          presentationAnimRef.current = null;
+          socketService.emitViewportMove(
+            Math.round(target.sceneCenterX * 10) / 10,
+            Math.round(endSceneCenterY * 10) / 10,
+            Math.round(target.zoom * 1000) / 1000
+          );
+        }
+      };
+
+      presentationAnimRef.current = requestAnimationFrame(step);
+    },
+    [setZoom]
+  );
+
+  const nextSlide = useCallback(() => {
+    const cur = useCanvasStore.getState().currentSlideIndex;
+    animateToSlide(cur + 1);
+  }, [animateToSlide]);
+
+  const prevSlide = useCallback(() => {
+    const cur = useCanvasStore.getState().currentSlideIndex;
+    animateToSlide(cur - 1);
+  }, [animateToSlide]);
+
+  const startPresentation = useCallback(
+    (frameIdOrIndex?: string | number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const slides = getOrderedSlides(canvas);
+      let startIdx = 0;
+      if (typeof frameIdOrIndex === 'number') {
+        startIdx = frameIdOrIndex;
+      } else if (typeof frameIdOrIndex === 'string') {
+        const found = slides.findIndex((s) => s.id === frameIdOrIndex);
+        if (found >= 0) startIdx = found;
+      }
+
+      const store = useCanvasStore.getState();
+      store.setFollowingSocketId(null);
+      store.setIsShapesPanelOpen(false);
+      store.setIsPresenting(true);
+      setActiveTool('hand');
+      requestAnimationFrame(() => animateToSlide(startIdx));
+    },
+    [animateToSlide, setActiveTool]
+  );
+
+  const stopPresentation = useCallback(() => {
+    if (presentationAnimRef.current !== null) {
+      cancelAnimationFrame(presentationAnimRef.current);
+      presentationAnimRef.current = null;
+    }
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    const store = useCanvasStore.getState();
+    store.setIsPresenting(false);
+    if (store.isBroadcastPresenting) {
+      socketService.emitPresentationUpdate({ isPresenting: false });
+    }
+  }, []);
+
+  const setBroadcastPresenting = useCallback((enabled: boolean) => {
+    const store = useCanvasStore.getState();
+    store.setIsBroadcastPresenting(enabled);
+    if (!store.isPresenting) return;
+    if (enabled) {
+      const slides = getOrderedSlides(canvasRef.current);
+      const slide = slides[store.currentSlideIndex];
+      socketService.emitPresentationUpdate({
+        isPresenting: true,
+        slideIndex: store.currentSlideIndex,
+        frameId: slide?.isFallback ? undefined : slide?.id,
+      });
+      broadcastViewportRef.current();
+    } else {
+      socketService.emitPresentationUpdate({ isPresenting: false });
+    }
+  }, []);
+
+  nextSlideRef.current = nextSlide;
+  prevSlideRef.current = prevSlide;
+  stopPresentationRef.current = stopPresentation;
+
   return {
     canvasRef,
     canvasVpt,
@@ -3177,6 +3465,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     changeSelectedTextAlign,
     changeSelectedArrowCurvature,
     changeSelectedArrowhead,
+    renameSelectedFrame,
     deleteSelected,
     duplicateSelected,
     groupSelected,
@@ -3200,5 +3489,11 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     tidyUp,
     applyTemplate,
     syncAddedObjects,
+    startPresentation,
+    stopPresentation,
+    animateToSlide,
+    nextSlide,
+    prevSlide,
+    setBroadcastPresenting,
   };
 }

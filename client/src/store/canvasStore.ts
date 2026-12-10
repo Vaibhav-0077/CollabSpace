@@ -55,6 +55,21 @@ export interface PendingJsonImport {
   error?: string;
 }
 
+export interface SlideInfo {
+  id: string;
+  title: string;
+  index: number;
+  isFallback?: boolean;
+}
+
+export interface ActivePresentationInfo {
+  presenterSocketId: string;
+  presenterName: string;
+  slideIndex: number;
+  frameId?: string;
+  isPresenting: boolean;
+}
+
 interface CanvasStoreState {
   activeTool: ToolType;
   selectedFill: string;
@@ -102,6 +117,13 @@ interface CanvasStoreState {
   chatMessages: ChatMessage[];
   unreadChatCount: number;
   isChatOpen: boolean;
+
+  // Presentation Mode State
+  isPresenting: boolean;
+  currentSlideIndex: number;
+  presentationSlides: SlideInfo[];
+  isBroadcastPresenting: boolean;
+  activePresentation: ActivePresentationInfo | null;
 
   // Actions
   setActiveTool: (tool: ToolType) => void;
@@ -157,6 +179,11 @@ interface CanvasStoreState {
   addChatMessage: (message: ChatMessage) => void;
   editChatMessage: (id: string, text: string, edited: boolean) => void;
   deleteChatMessage: (id: string) => void;
+  setIsPresenting: (presenting: boolean) => void;
+  setCurrentSlideIndex: (index: number) => void;
+  setPresentationSlides: (slides: SlideInfo[]) => void;
+  setIsBroadcastPresenting: (broadcast: boolean) => void;
+  setActivePresentation: (presentation: ActivePresentationInfo | null) => void;
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => {
@@ -271,6 +298,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     chatMessages: [],
     unreadChatCount: 0,
     isChatOpen: false,
+    isPresenting: false,
+    currentSlideIndex: 0,
+    presentationSlides: [],
+    isBroadcastPresenting: true,
+    activePresentation: null,
 
     setActiveTool: (activeTool) => set({ activeTool }),
     setSelectedFill: (selectedFill) => set({ selectedFill }),
@@ -319,6 +351,10 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         followingSocketId: null,
         chatMessages: [],
         unreadChatCount: 0,
+        isPresenting: false,
+        currentSlideIndex: 0,
+        presentationSlides: [],
+        activePresentation: null,
         selectedObject: null,
         pendingJsonImport: null,
         canEditBoard: true,
@@ -543,5 +579,10 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       set((state) => ({
         chatMessages: state.chatMessages.filter((m) => m.id !== id),
       })),
+    setIsPresenting: (isPresenting) => set({ isPresenting }),
+    setCurrentSlideIndex: (currentSlideIndex) => set({ currentSlideIndex }),
+    setPresentationSlides: (presentationSlides) => set({ presentationSlides }),
+    setIsBroadcastPresenting: (isBroadcastPresenting) => set({ isBroadcastPresenting }),
+    setActivePresentation: (activePresentation) => set({ activePresentation }),
   };
 });

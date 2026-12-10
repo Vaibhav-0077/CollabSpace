@@ -9,6 +9,7 @@ export type ToolType =
   | 'eraser'
   | 'text'
   | 'arrow'
+  | 'frame'
   | 'image'
   | 'laser';
 
@@ -72,6 +73,8 @@ export interface SelectedObjectState {
   isMultiple?: boolean;
   isGroup?: boolean;
   isSticky?: boolean;
+  isFrame?: boolean;
+  frameTitle?: string;
   canGroup?: boolean;
   canUngroup?: boolean;
   isRough?: boolean;

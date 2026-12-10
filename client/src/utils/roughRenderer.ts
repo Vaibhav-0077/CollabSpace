@@ -442,6 +442,12 @@ export function initRoughPatch() {
 
   const origRectRender = Rect.prototype._render;
   Rect.prototype._render = function (ctx: CanvasRenderingContext2D) {
+    if ((this as any).isFrame) {
+      if (!useCanvasStore.getState().isPresenting) {
+        origRectRender.call(this, ctx);
+      }
+      return;
+    }
     const isRough = (this as any).isRough ?? useCanvasStore.getState().roughMode;
     if (isRough) {
       renderRoughRect(ctx, this);

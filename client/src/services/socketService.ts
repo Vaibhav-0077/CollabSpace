@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import { useCanvasStore, type ChatMessage } from '../store/canvasStore';
+import { useCanvasStore, type ChatMessage, type ActivePresentationInfo } from '../store/canvasStore';
 
 class SocketService {
   private socket: Socket | null = null;
@@ -67,6 +67,11 @@ class SocketService {
         store.setRemoteLocks(data.room.locks || {});
         store.setRoomPermissions(data.canEdit ?? true, data.isHost ?? true);
         store.setChatMessages(Array.isArray(data.room.messages) ? data.room.messages : []);
+        const activePres: ActivePresentationInfo | null = data.room.activePresentation || null;
+        store.setActivePresentation(activePres);
+        if (activePres && activePres.presenterSocketId !== data.yourSocketId) {
+          store.setFollowingSocketId(activePres.presenterSocketId);
+        }
         if (typeof data.room.title === 'string' && data.room.title.trim()) {
           store.setBoardTitle(data.room.title);
         }
@@ -186,6 +191,22 @@ class SocketService {
     this.socket.on('message_deleted', ({ id }: { id: string }) => {
       useCanvasStore.getState().deleteChatMessage(id);
     });
+
+    // Live Presentation Sync
+    this.socket.on('presentation_updated', (presentation: ActivePresentationInfo | null) => {
+      const state = useCanvasStore.getState();
+      const prevPresenterId = state.activePresentation?.presenterSocketId || null;
+      state.setActivePresentation(presentation);
+
+      if (presentation && presentation.presenterSocketId !== state.mySocketId) {
+        // Automatically tune in when presenter begins presenting
+        if (prevPresenterId !== presentation.presenterSocketId) {
+          state.setFollowingSocketId(presentation.presenterSocketId);
+        }
+      } else if (!presentation && state.followingSocketId && state.followingSocketId === prevPresenterId) {
+        state.setFollowingSocketId(null);
+      }
+    });
   }
 
   public authenticate(authToken: string, nickname?: string) {
@@ -250,6 +271,10 @@ class SocketService {
 
   public emitDeleteMessage(id: string) {
     this.socket?.emit('delete_message', { id });
+  }
+
+  public emitPresentationUpdate(data: { isPresenting: boolean; slideIndex?: number; frameId?: string }) {
+    this.socket?.emit('presentation_update', data);
   }
 
   public disconnect() {

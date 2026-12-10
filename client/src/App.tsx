@@ -20,6 +20,7 @@ import { TemplatesModal } from './components/modals/TemplatesModal';
 import { WorkspacesModal } from './components/modals/WorkspacesModal';
 import { MeetingLimitModal, MeetingLimitBanner } from './components/modals/MeetingLimitModal';
 import { ImportJSONModal } from './components/modals/ImportJSONModal';
+import { PresenterBar } from './components/presentation/PresenterBar';
 import { AuthPages } from './components/auth/AuthPages';
 import { generateDiagramFromPrompt, compileAndInjectDiagram } from './services/aiCompiler';
 
@@ -29,6 +30,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
   const zoom = useCanvasStore((state) => state.zoom);
   const isEditLocked = useCanvasStore((state) => state.isEditLocked);
   const isTimerLocked = useCanvasStore((state) => state.isTimerLocked);
+  const isPresenting = useCanvasStore((state) => state.isPresenting);
   const setIsMeetingLimitModalOpen = useCanvasStore((state) => state.setIsMeetingLimitModalOpen);
 
   const {
@@ -50,6 +52,7 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
     changeSelectedTextAlign,
     changeSelectedArrowCurvature,
     changeSelectedArrowhead,
+    renameSelectedFrame,
     deleteSelected,
     duplicateSelected,
     groupSelected,
@@ -73,6 +76,12 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
     tidyUp,
     applyTemplate,
     syncAddedObjects,
+    startPresentation,
+    stopPresentation,
+    animateToSlide,
+    nextSlide,
+    prevSlide,
+    setBroadcastPresenting,
   } = useFabricCanvas(containerRef);
 
   const handleGenerateAIDiagram = useCallback(
@@ -110,31 +119,34 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
         ...gridBackground,
       }}
     >
-      {/* Top Header Bar with Centered Tools Dock */}
-      <TopBar
-        onExportPNG={exportPNG}
-        onExportSVG={exportSVG}
-        onExportJSON={exportJSON}
-        onImportJSONFile={openJSONFile}
-        onCopyImage={copyCanvasToClipboard}
-        centerContent={
-          <FloatingDock
-            onAddRectangle={addRectangle}
-            onAddCircle={addCircle}
-            onAddDiamond={addDiamond}
-            onAddStickyNote={addStickyNote}
-            onAddText={addText}
-            onAddArrow={addArrow}
-            onUploadImage={addImageFromURL}
-            onUndo={undo}
-            onRedo={redo}
-            onTidyUp={tidyUp}
-          />
-        }
-      />
+      {/* Top Header Bar with Centered Tools Dock (Hidden during Presentation Mode) */}
+      {!isPresenting && (
+        <TopBar
+          onExportPNG={exportPNG}
+          onExportSVG={exportSVG}
+          onExportJSON={exportJSON}
+          onImportJSONFile={openJSONFile}
+          onCopyImage={copyCanvasToClipboard}
+          onStartPresentation={() => startPresentation(0)}
+          centerContent={
+            <FloatingDock
+              onAddRectangle={addRectangle}
+              onAddCircle={addCircle}
+              onAddDiamond={addDiamond}
+              onAddStickyNote={addStickyNote}
+              onAddText={addText}
+              onAddArrow={addArrow}
+              onUploadImage={addImageFromURL}
+              onUndo={undo}
+              onRedo={redo}
+              onTidyUp={tidyUp}
+            />
+          }
+        />
+      )}
 
       {/* Read-Only Lock Notice Banner (shown after 1-hour limit) */}
-      <MeetingLimitBanner />
+      {!isPresenting && <MeetingLimitBanner />}
 
       {/* "Follow Me" Presenter Mode Floating Banner */}
       <FollowBanner />
@@ -153,64 +165,87 @@ function BoardWorkspace({ visible }: { visible: boolean }) {
       <LaserOverlay canvasVpt={canvasVpt} zoom={zoom} />
 
       {/* Disappearing Beginner Guide on Blank Canvas */}
-      <QuickStartCard onSelectTemplate={applyTemplate} />
+      {!isPresenting && <QuickStartCard onSelectTemplate={applyTemplate} />}
 
       {/* Floating Contextual Toolbar above Selected Object */}
-      <ContextualToolbar
-        onChangeFill={changeSelectedFill}
-        onChangeStroke={changeSelectedStroke}
-        onChangeStrokeWidth={changeSelectedStrokeWidth}
-        onChangeStrokeStyle={changeSelectedStrokeStyle}
-        onChangeFontSize={changeSelectedFontSize}
-        onChangeFontFamily={changeSelectedFontFamily}
-        onChangeTextAlign={changeSelectedTextAlign}
-        onChangeArrowCurvature={changeSelectedArrowCurvature}
-        onChangeArrowhead={changeSelectedArrowhead}
-        onDuplicate={duplicateSelected}
-        onDelete={deleteSelected}
-        onGroup={groupSelected}
-        onUngroup={ungroupSelected}
-        onTidyUp={tidyUp}
-        onToggleRough={toggleSelectedRough}
-      />
+      {!isPresenting && (
+        <ContextualToolbar
+          onChangeFill={changeSelectedFill}
+          onChangeStroke={changeSelectedStroke}
+          onChangeStrokeWidth={changeSelectedStrokeWidth}
+          onChangeStrokeStyle={changeSelectedStrokeStyle}
+          onChangeFontSize={changeSelectedFontSize}
+          onChangeFontFamily={changeSelectedFontFamily}
+          onChangeTextAlign={changeSelectedTextAlign}
+          onChangeArrowCurvature={changeSelectedArrowCurvature}
+          onChangeArrowhead={changeSelectedArrowhead}
+          onRenameFrame={renameSelectedFrame}
+          onPresentFromFrame={(frameId) => startPresentation(frameId)}
+          onDuplicate={duplicateSelected}
+          onDelete={deleteSelected}
+          onGroup={groupSelected}
+          onUngroup={ungroupSelected}
+          onTidyUp={tidyUp}
+          onToggleRough={toggleSelectedRough}
+        />
+      )}
 
       {/* Interactive Page Scrollbars */}
-      <CanvasScrollbars
-        canvasRef={canvasRef}
-        canvasVpt={canvasVpt}
-        zoom={zoom}
-        onPanBy={panBy}
-        onSetViewportPos={setViewportPos}
-      />
-
-      {/* Bottom-Right Interactive Chat & Canvas Minimap Stack */}
-      <div className="bottom-right-dock">
-        <CanvasChat />
-        <CanvasMinimap
+      {!isPresenting && (
+        <CanvasScrollbars
           canvasRef={canvasRef}
           canvasVpt={canvasVpt}
           zoom={zoom}
-          onPanTo={setViewportPos}
           onPanBy={panBy}
+          onSetViewportPos={setViewportPos}
         />
-      </div>
+      )}
+
+      {/* Bottom-Right Interactive Chat & Canvas Minimap Stack */}
+      {!isPresenting && (
+        <div className="bottom-right-dock">
+          <CanvasChat />
+          <CanvasMinimap
+            canvasRef={canvasRef}
+            canvasVpt={canvasVpt}
+            zoom={zoom}
+            onPanTo={setViewportPos}
+            onPanBy={panBy}
+          />
+        </div>
+      )}
 
       {/* Bottom Viewport Zoom Controls */}
-      <CanvasControls
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onResetZoom={resetZoom}
-        onFitToContent={() => fitToContent(2)}
+      {!isPresenting && (
+        <CanvasControls
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onResetZoom={resetZoom}
+          onFitToContent={() => fitToContent(2)}
+        />
+      )}
+
+      {/* Presenter Control Bar (Active in Presentation Mode) */}
+      <PresenterBar
+        onPrevSlide={prevSlide}
+        onNextSlide={nextSlide}
+        onGoToSlide={animateToSlide}
+        onToggleBroadcast={setBroadcastPresenting}
+        onExit={stopPresentation}
       />
 
       {/* Modals & Sidebars */}
-      <ShapesPanel onInsertShape={addDrawioShape} />
-      <ShareModal />
-      <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
-      <TemplatesModal onSelectTemplate={applyTemplate} />
-      <WorkspacesModal />
-      <MeetingLimitModal />
-      <ImportJSONModal onConfirmImport={importJSONObjects} />
+      {!isPresenting && (
+        <>
+          <ShapesPanel onInsertShape={addDrawioShape} />
+          <ShareModal />
+          <AIPromptModal onGenerateDiagram={handleGenerateAIDiagram} />
+          <TemplatesModal onSelectTemplate={applyTemplate} />
+          <WorkspacesModal />
+          <MeetingLimitModal />
+          <ImportJSONModal onConfirmImport={importJSONObjects} />
+        </>
+      )}
     </main>
   );
 }
