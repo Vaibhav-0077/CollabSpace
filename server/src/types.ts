@@ -65,6 +65,21 @@ export interface WorkspaceSummary {
   updatedAt: number;
 }
 
+export interface AdminBoardSummary {
+  boardId: string;
+  title: string;
+  ownerId: string | null;
+  ownerName?: string;
+  ownerEmail?: string;
+  objectCount: number;
+  messageCount: number;
+  onlineCount: number;
+  isPresenting: boolean;
+  source: 'database' | 'memory';
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface ClientToServerEvents {
   join_room: (data: {
     roomId: string;

@@ -3,13 +3,15 @@ import fs from 'fs';
 import path from 'path';
 import { nanoid } from 'nanoid';
 import { isDatabaseConnected } from '../db/connection.js';
-import { UserModel } from '../db/models.js';
+import { UserModel, type UserDoc, type UserRole } from '../db/models.js';
 
 export interface AuthUserRecord {
   id: string;
   name: string;
   email: string;
   passwordHash: string;
+  role?: UserRole;
+  isSuspended?: boolean;
   createdAt: number;
 }
 
@@ -17,7 +19,23 @@ export interface PublicUser {
   id: string;
   name: string;
   email: string;
+  role: UserRole;
+  isSuspended?: boolean;
   createdAt: number;
+}
+
+function getConfiguredAdminEmails(): Set<string> {
+  const combined = [process.env.ADMIN_EMAILS, process.env.ADMIN_EMAIL]
+    .filter(Boolean)
+    .join(',');
+  const set = new Set(
+    combined
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  set.add('admin@collabspace.app');
+  return set;
 }
 
 const TOKEN_SECRET =
@@ -124,6 +142,23 @@ class AuthService {
         name: 'Demo Collaborator',
         email: demoEmail,
         passwordHash: hashPassword('demo1234'),
+        role: 'user',
+        isSuspended: false,
+        createdAt: Date.now(),
+      });
+      this.saveToDisk();
+    }
+
+    const adminEmail = 'admin@collabspace.app';
+    const adminPassword = process.env.ADMIN_DEFAULT_PASSWORD?.trim() || 'admin1234';
+    if (!this.usersByEmail.has(adminEmail)) {
+      this.usersByEmail.set(adminEmail, {
+        id: 'user_admin_default',
+        name: 'CollabSpace Admin',
+        email: adminEmail,
+        passwordHash: hashPassword(adminPassword),
+        role: 'admin',
+        isSuspended: false,
         createdAt: Date.now(),
       });
       this.saveToDisk();
@@ -131,25 +166,38 @@ class AuthService {
   }
 
   /**
-   * Syncs local/demo users into MongoDB when database connection is ready.
+   * Syncs local/demo/admin users into MongoDB when database connection is ready.
    */
   public async init(): Promise<void> {
     if (!isDatabaseConnected()) return;
 
+    const adminEmails = getConfiguredAdminEmails();
     try {
       for (const localUser of this.usersByEmail.values()) {
+        const lowerEmail = localUser.email.toLowerCase();
+        const defaultRole: UserRole =
+          localUser.role === 'admin' || adminEmails.has(lowerEmail) ? 'admin' : 'user';
         await UserModel.updateOne(
-          { email: localUser.email.toLowerCase() },
+          { email: lowerEmail },
           {
             $setOnInsert: {
               userId: localUser.id,
               name: localUser.name,
-              email: localUser.email.toLowerCase(),
+              email: lowerEmail,
               passwordHash: localUser.passwordHash,
+              role: defaultRole,
+              isSuspended: Boolean(localUser.isSuspended),
               createdAt: localUser.createdAt,
             },
           },
           { upsert: true }
+        );
+      }
+
+      if (adminEmails.size > 0) {
+        await UserModel.updateMany(
+          { email: { $in: Array.from(adminEmails) }, role: { $ne: 'admin' } },
+          { $set: { role: 'admin' } }
         );
       }
     } catch (err) {
@@ -157,11 +205,27 @@ class AuthService {
     }
   }
 
-  private toPublic(u: { id?: string; userId?: string; name: string; email: string; createdAt: number }): PublicUser {
+  private resolveRole(email: string, storedRole?: string): UserRole {
+    if (storedRole === 'admin') return 'admin';
+    if (getConfiguredAdminEmails().has(email.trim().toLowerCase())) return 'admin';
+    return 'user';
+  }
+
+  private toPublic(u: {
+    id?: string;
+    userId?: string;
+    name: string;
+    email: string;
+    role?: UserRole;
+    isSuspended?: boolean;
+    createdAt: number;
+  }): PublicUser {
     return {
       id: u.userId || u.id || '',
       name: u.name,
       email: u.email,
+      role: this.resolveRole(u.email, u.role),
+      isSuspended: Boolean(u.isSuspended),
       createdAt: u.createdAt,
     };
   }
@@ -185,6 +249,7 @@ class AuthService {
     const createdAt = Date.now();
     const passwordHash = hashPassword(password);
     const userId = nanoid(10);
+    const assignedRole = this.resolveRole(normalizedEmail);
 
     if (isDatabaseConnected()) {
       const existing = await UserModel.findOne({ email: normalizedEmail }).lean();
@@ -198,6 +263,8 @@ class AuthService {
           name: trimmedName,
           email: normalizedEmail,
           passwordHash,
+          role: assignedRole,
+          isSuspended: false,
           createdAt,
         });
       } catch (err: any) {
@@ -211,6 +278,8 @@ class AuthService {
         id: userId,
         name: trimmedName,
         email: normalizedEmail,
+        role: assignedRole,
+        isSuspended: false,
         createdAt,
       };
       return {
@@ -229,6 +298,8 @@ class AuthService {
       name: trimmedName,
       email: normalizedEmail,
       passwordHash,
+      role: assignedRole,
+      isSuspended: false,
       createdAt,
     };
     this.usersByEmail.set(normalizedEmail, record);
@@ -248,6 +319,9 @@ class AuthService {
       if (!doc || !verifyPassword(password, doc.passwordHash)) {
         throw new Error('Invalid email or password.');
       }
+      if (doc.isSuspended) {
+        throw new Error('This account has been suspended by an administrator.');
+      }
       const user = this.toPublic(doc);
       return {
         token: this.issueToken(user.id, user.email, user.name),
@@ -258,6 +332,9 @@ class AuthService {
     const record = this.usersByEmail.get(normalizedEmail);
     if (!record || !verifyPassword(password, record.passwordHash)) {
       throw new Error('Invalid email or password.');
+    }
+    if (record.isSuspended) {
+      throw new Error('This account has been suspended by an administrator.');
     }
 
     return {
@@ -273,21 +350,120 @@ class AuthService {
     if (isDatabaseConnected()) {
       try {
         const doc = await UserModel.findOne({ email: payload.email.toLowerCase() }).lean();
-        if (doc) return this.toPublic(doc);
+        if (doc) {
+          if (doc.isSuspended) return null;
+          return this.toPublic(doc);
+        }
       } catch {
         // Fall through to verified token claims
       }
     }
 
     const existing = this.usersByEmail.get(payload.email.toLowerCase());
-    if (existing) return this.toPublic(existing);
+    if (existing) {
+      if (existing.isSuspended) return null;
+      return this.toPublic(existing);
+    }
 
     return {
       id: payload.userId,
       name: payload.name,
       email: payload.email,
+      role: this.resolveRole(payload.email),
+      isSuspended: false,
       createdAt: Date.now(),
     };
+  }
+
+  public async listAllUsers(): Promise<PublicUser[]> {
+    if (isDatabaseConnected()) {
+      const docs = await UserModel.find({}).sort({ createdAt: -1 }).lean();
+      return docs.map((d) => this.toPublic(d));
+    }
+
+    return Array.from(this.usersByEmail.values())
+      .map((u) => this.toPublic(u))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  public async getUserCountSummary(): Promise<{ total: number; admins: number; suspended: number }> {
+    const users = await this.listAllUsers();
+    return {
+      total: users.length,
+      admins: users.filter((u) => u.role === 'admin').length,
+      suspended: users.filter((u) => u.isSuspended).length,
+    };
+  }
+
+  public async updateUserAsAdmin(
+    actorUserId: string,
+    targetUserId: string,
+    patch: { role?: UserRole; isSuspended?: boolean }
+  ): Promise<PublicUser> {
+    if (actorUserId === targetUserId) {
+      if (patch.role === 'user') {
+        throw new Error('You cannot remove your own admin role.');
+      }
+      if (patch.isSuspended === true) {
+        throw new Error('You cannot suspend your own active account.');
+      }
+    }
+
+    if (isDatabaseConnected()) {
+      const targetDoc = await UserModel.findOne({ userId: targetUserId }).lean();
+      if (!targetDoc) {
+        throw new Error('User not found.');
+      }
+
+      const updateFields: Partial<UserDoc> = {};
+      if (patch.role) updateFields.role = patch.role;
+      if (typeof patch.isSuspended === 'boolean') updateFields.isSuspended = patch.isSuspended;
+
+      const updated = await UserModel.findOneAndUpdate(
+        { userId: targetUserId },
+        { $set: updateFields },
+        { new: true }
+      ).lean();
+
+      if (!updated) throw new Error('User not found.');
+
+      const mem = this.usersByEmail.get(updated.email.toLowerCase());
+      if (mem) {
+        if (patch.role) mem.role = patch.role;
+        if (typeof patch.isSuspended === 'boolean') mem.isSuspended = patch.isSuspended;
+        this.saveToDisk();
+      }
+      return this.toPublic(updated);
+    }
+
+    const record = Array.from(this.usersByEmail.values()).find((u) => u.id === targetUserId);
+    if (!record) {
+      throw new Error('User not found.');
+    }
+    if (patch.role) record.role = patch.role;
+    if (typeof patch.isSuspended === 'boolean') record.isSuspended = patch.isSuspended;
+    this.saveToDisk();
+    return this.toPublic(record);
+  }
+
+  public async deleteUserAsAdmin(actorUserId: string, targetUserId: string): Promise<boolean> {
+    if (actorUserId === targetUserId) {
+      throw new Error('You cannot delete your own active admin account.');
+    }
+
+    if (isDatabaseConnected()) {
+      const deleted = await UserModel.findOneAndDelete({ userId: targetUserId }).lean();
+      if (!deleted) return false;
+      this.usersByEmail.delete(deleted.email.toLowerCase());
+      this.saveToDisk();
+      return true;
+    }
+
+    const record = Array.from(this.usersByEmail.values()).find((u) => u.id === targetUserId);
+    if (!record) return false;
+    this.usersByEmail.delete(record.email.toLowerCase());
+    this.saveToDisk();
+    return true;
   }
 }
 

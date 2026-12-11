@@ -7,8 +7,9 @@ import {
   ChatMessage,
   ActivePresentation,
   WorkspaceSummary,
+  AdminBoardSummary,
 } from '../types.js';
-import { verifyAuthToken } from '../auth/authService.js';
+import { authService, verifyAuthToken } from '../auth/authService.js';
 import { isDatabaseConnected } from '../db/connection.js';
 import { BoardModel, BoardObjectModel, BoardMessageModel } from '../db/models.js';
 
@@ -250,7 +251,10 @@ class RoomManager {
     guestStartedAt?: number,
     clientId?: string
   ): Promise<{ room: RoomState; user: UserPresence; isHost: boolean; canEdit: boolean }> {
-    const verified = verifyAuthToken(authToken);
+    const verifiedUser = authToken ? await authService.getUserFromToken(authToken) : null;
+    const verified = verifiedUser
+      ? { userId: verifiedUser.id, email: verifiedUser.email, name: verifiedUser.name }
+      : null;
     const room = await this.loadOrCreateRoom(roomId, verified?.userId ?? null);
 
     const validStart =
@@ -911,6 +915,200 @@ class RoomManager {
 
   public getRoomIdForSocket(socketId: string): string | undefined {
     return this.socketToRoom.get(socketId);
+  }
+
+  public async getAdminOverviewStats(): Promise<{
+    boards: number;
+    objects: number;
+    messages: number;
+    liveRooms: number;
+    liveUsers: number;
+  }> {
+    let liveUsers = 0;
+    let liveRooms = 0;
+    for (const room of this.rooms.values()) {
+      const userCount = Object.keys(room.users).length;
+      if (userCount > 0) {
+        liveRooms += 1;
+        liveUsers += userCount;
+      }
+    }
+
+    if (isDatabaseConnected()) {
+      const [dbBoards, dbObjects, dbMessages] = await Promise.all([
+        BoardModel.countDocuments({}),
+        BoardObjectModel.countDocuments({}),
+        BoardMessageModel.countDocuments({}),
+      ]);
+      const dbOnlyBoardIds = await BoardModel.distinct('boardId');
+      const dbIdSet = new Set(dbOnlyBoardIds);
+      let extraRamBoards = 0;
+      let extraRamObjects = 0;
+      let extraRamMessages = 0;
+      for (const room of this.rooms.values()) {
+        if (!dbIdSet.has(room.roomId) && (Object.keys(room.users).length > 0 || Object.keys(room.objects).length > 0)) {
+          extraRamBoards += 1;
+          extraRamObjects += Object.keys(room.objects).length;
+          extraRamMessages += room.messages.length;
+        }
+      }
+      return {
+        boards: dbBoards + extraRamBoards,
+        objects: dbObjects + extraRamObjects,
+        messages: dbMessages + extraRamMessages,
+        liveRooms,
+        liveUsers,
+      };
+    }
+
+    let objects = 0;
+    let messages = 0;
+    for (const room of this.rooms.values()) {
+      objects += Object.keys(room.objects).length;
+      messages += room.messages.length;
+    }
+
+    return {
+      boards: this.rooms.size,
+      objects,
+      messages,
+      liveRooms,
+      liveUsers,
+    };
+  }
+
+  public async listAllBoardsForAdmin(): Promise<AdminBoardSummary[]> {
+    const users = await authService.listAllUsers();
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    const summaryMap = new Map<string, AdminBoardSummary>();
+
+    if (isDatabaseConnected()) {
+      const [boardDocs, msgCounts] = await Promise.all([
+        BoardModel.find({}).sort({ updatedAt: -1 }).limit(150).lean(),
+        BoardMessageModel.aggregate<{ _id: string; count: number }>([
+          { $group: { _id: '$boardId', count: { $sum: 1 } } },
+        ]),
+      ]);
+      const msgCountMap = new Map(msgCounts.map((m) => [m._id, m.count]));
+
+      for (const d of boardDocs) {
+        const owner = d.ownerId ? userMap.get(d.ownerId) : undefined;
+        const cached = this.rooms.get(d.boardId);
+        summaryMap.set(d.boardId, {
+          boardId: d.boardId,
+          title: d.title || DEFAULT_BOARD_TITLE,
+          ownerId: d.ownerId ?? null,
+          ownerName: owner?.name,
+          ownerEmail: owner?.email,
+          objectCount: cached ? Object.keys(cached.objects).length : d.objectCount || 0,
+          messageCount: msgCountMap.get(d.boardId) || (cached ? cached.messages.length : 0),
+          onlineCount: cached ? Object.keys(cached.users).length : 0,
+          isPresenting: Boolean(cached?.activePresentation?.isPresenting),
+          source: 'database',
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+        });
+      }
+    }
+
+    const now = Date.now();
+    for (const room of this.rooms.values()) {
+      if (summaryMap.has(room.roomId)) continue;
+      const owner = room.ownerId ? userMap.get(room.ownerId) : undefined;
+      summaryMap.set(room.roomId, {
+        boardId: room.roomId,
+        title: room.title || DEFAULT_BOARD_TITLE,
+        ownerId: room.ownerId ?? null,
+        ownerName: owner?.name,
+        ownerEmail: owner?.email,
+        objectCount: Object.keys(room.objects).length,
+        messageCount: room.messages.length,
+        onlineCount: Object.keys(room.users).length,
+        isPresenting: Boolean(room.activePresentation?.isPresenting),
+        source: 'memory',
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    return Array.from(summaryMap.values()).sort((a, b) => {
+      if (b.onlineCount !== a.onlineCount) return b.onlineCount - a.onlineCount;
+      return b.updatedAt - a.updatedAt;
+    });
+  }
+
+  public async getBoardDetailsForAdmin(boardId: string): Promise<{
+    boardId: string;
+    title: string;
+    objectCount: number;
+    onlineUsers: UserPresence[];
+    messages: ChatMessage[];
+  } | null> {
+    const cachedBefore = this.rooms.has(boardId);
+    const hasPersisted = isDatabaseConnected()
+      ? Boolean(
+          (await BoardModel.exists({ boardId })) ||
+            (await BoardObjectModel.exists({ boardId })) ||
+            (await BoardMessageModel.exists({ boardId }))
+        )
+      : false;
+
+    if (!cachedBefore && !hasPersisted) return null;
+
+    const room = await this.loadOrCreateRoom(boardId);
+
+    return {
+      boardId: room.roomId,
+      title: room.title || DEFAULT_BOARD_TITLE,
+      objectCount: Object.keys(room.objects).length,
+      onlineUsers: Object.values(room.users),
+      messages: [...room.messages],
+    };
+  }
+
+  public async deleteBoardAsAdmin(boardId: string): Promise<boolean> {
+    let existed = this.rooms.has(boardId);
+    if (isDatabaseConnected()) {
+      const existing = await BoardModel.exists({ boardId });
+      const objExists = await BoardObjectModel.exists({ boardId });
+      const msgExists = await BoardMessageModel.exists({ boardId });
+      if (existing || objExists || msgExists) existed = true;
+
+      await Promise.all([
+        BoardModel.deleteOne({ boardId }),
+        BoardObjectModel.deleteMany({ boardId }),
+        BoardMessageModel.deleteMany({ boardId }),
+      ]);
+    }
+
+    const cached = this.rooms.get(boardId);
+    if (cached) {
+      cached.objects = {};
+      cached.locks = {};
+      cached.messages = [];
+      cached.activePresentation = null;
+      if (Object.keys(cached.users).length === 0) {
+        this.rooms.delete(boardId);
+      }
+    }
+    return existed;
+  }
+
+  public async deleteMessageAsAdmin(boardId: string, messageId: string): Promise<boolean> {
+    let deleted = false;
+    const room = this.rooms.get(boardId);
+    if (room) {
+      const before = room.messages.length;
+      room.messages = room.messages.filter((m) => m.id !== messageId);
+      if (room.messages.length < before) deleted = true;
+    }
+
+    if (isDatabaseConnected()) {
+      const res = await BoardMessageModel.deleteOne({ boardId, messageId });
+      if ((res.deletedCount || 0) > 0) deleted = true;
+    }
+
+    return deleted;
   }
 }
 

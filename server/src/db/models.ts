@@ -1,10 +1,14 @@
 import mongoose, { Schema } from 'mongoose';
 
+export type UserRole = 'user' | 'admin';
+
 export interface UserDoc {
   userId: string;
   name: string;
   email: string;
   passwordHash: string;
+  role?: UserRole;
+  isSuspended?: boolean;
   createdAt: number;
 }
 
@@ -47,6 +51,8 @@ const userSchema = new Schema<UserDoc>(
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     passwordHash: { type: String, required: true },
+    role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
+    isSuspended: { type: Boolean, default: false },
     createdAt: { type: Number, default: () => Date.now() },
   },
   { versionKey: false }

@@ -76,6 +76,21 @@ async function requireAuthUser(req: Request, res: Response): Promise<PublicUser 
   return user;
 }
 
+async function requireAdminUser(req: Request, res: Response): Promise<PublicUser | null> {
+  const user = await requireAuthUser(req, res);
+  if (!user) return null;
+  if (user.role !== 'admin') {
+    res.status(403).json({ error: 'Forbidden: Admin access required' });
+    return null;
+  }
+  return user;
+}
+
+const adminUserUpdateSchema = z.object({
+  role: z.enum(['user', 'admin']).optional(),
+  isSuspended: z.boolean().optional(),
+});
+
 // Authentication REST Endpoints
 app.post('/api/auth/register', async (req, res) => {
   const parsed = registerSchema.safeParse(req.body);
@@ -172,6 +187,156 @@ app.delete('/api/boards/:roomId', async (req, res) => {
     res.json({ deleted: true, boardId: req.params.roomId });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Failed to delete workspace' });
+  }
+});
+
+// Admin Panel REST Endpoints (Role-Protected)
+app.get('/api/admin/overview', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const [userSummary, boardSummary] = await Promise.all([
+      authService.getUserCountSummary(),
+      roomManager.getAdminOverviewStats(),
+    ]);
+    res.json({
+      counts: {
+        users: userSummary.total,
+        admins: userSummary.admins,
+        suspendedUsers: userSummary.suspended,
+        boards: boardSummary.boards,
+        objects: boardSummary.objects,
+        messages: boardSummary.messages,
+        liveRooms: boardSummary.liveRooms,
+        liveUsers: boardSummary.liveUsers,
+      },
+      system: {
+        status: 'ok',
+        database: getDatabaseStatus(),
+        ai: { provider: 'gemini', configured: isGeminiConfigured() },
+        uptimeSeconds: Math.floor(process.uptime()),
+        freeGuestLimitMinutes: 60,
+        time: new Date().toISOString(),
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to load admin overview' });
+  }
+});
+
+app.get('/api/admin/users', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const [users, boards] = await Promise.all([
+      authService.listAllUsers(),
+      roomManager.listAllBoardsForAdmin(),
+    ]);
+    const boardCounts = new Map<string, number>();
+    for (const b of boards) {
+      if (b.ownerId) {
+        boardCounts.set(b.ownerId, (boardCounts.get(b.ownerId) || 0) + 1);
+      }
+    }
+    res.json({
+      users: users.map((u) => ({
+        ...u,
+        ownedBoardsCount: boardCounts.get(u.id) || 0,
+      })),
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to list users' });
+  }
+});
+
+app.patch('/api/admin/users/:userId', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  const parsed = adminUserUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid user update payload' });
+    return;
+  }
+  try {
+    const updated = await authService.updateUserAsAdmin(admin.id, req.params.userId, parsed.data);
+    res.json({ user: updated });
+  } catch (err: any) {
+    const msg = err?.message || 'Failed to update user';
+    res.status(msg === 'User not found.' ? 404 : 400).json({ error: msg });
+  }
+});
+
+app.delete('/api/admin/users/:userId', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const deleted = await authService.deleteUserAsAdmin(admin.id, req.params.userId);
+    if (!deleted) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    res.json({ deleted: true, userId: req.params.userId });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Failed to delete user' });
+  }
+});
+
+app.get('/api/admin/boards', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const boards = await roomManager.listAllBoardsForAdmin();
+    res.json({ boards });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to list boards' });
+  }
+});
+
+app.get('/api/admin/boards/:roomId', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const details = await roomManager.getBoardDetailsForAdmin(req.params.roomId);
+    if (!details) {
+      res.status(404).json({ error: 'Board not found' });
+      return;
+    }
+    res.json(details);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to inspect board' });
+  }
+});
+
+app.delete('/api/admin/boards/:roomId', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const deleted = await roomManager.deleteBoardAsAdmin(req.params.roomId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Workspace not found' });
+      return;
+    }
+    io.to(req.params.roomId).emit('canvas_cleared');
+    io.to(req.params.roomId).emit('presentation_updated', null);
+    res.json({ deleted: true, boardId: req.params.roomId });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to delete workspace' });
+  }
+});
+
+app.delete('/api/admin/boards/:roomId/messages/:messageId', async (req, res) => {
+  const admin = await requireAdminUser(req, res);
+  if (!admin) return;
+  try {
+    const deleted = await roomManager.deleteMessageAsAdmin(req.params.roomId, req.params.messageId);
+    if (!deleted) {
+      res.status(404).json({ error: 'Message not found' });
+      return;
+    }
+    io.to(req.params.roomId).emit('message_deleted', { id: req.params.messageId });
+    res.json({ deleted: true, messageId: req.params.messageId });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to delete message' });
   }
 });
 
