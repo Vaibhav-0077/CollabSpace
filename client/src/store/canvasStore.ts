@@ -4,7 +4,7 @@ import type { ToolType, SelectedObjectState } from '../types/canvas';
 import type { AuthUser } from '../services/authService';
 
 export const MEETING_FREE_LIMIT_SECONDS = 3600; // 1 hour free meeting limit
-export type AuthRoute = 'board' | 'login' | 'register';
+export type AuthRoute = 'board' | 'login' | 'register' | 'admin';
 
 const RANDOM_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
@@ -12,6 +12,7 @@ function resolveRouteFromPath(pathname: string): AuthRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/login') return 'login';
   if (clean === '/register' || clean === '/signup') return 'register';
+  if (clean === '/admin') return 'admin';
   return 'board';
 }
 
@@ -156,6 +157,7 @@ interface CanvasStoreState {
   navigateTo: (route: AuthRoute) => void;
   syncRouteFromLocation: () => void;
   setAuthSession: (token: string, user: AuthUser) => void;
+  updateAuthUser: (user: AuthUser) => void;
   logout: () => void;
   setIsMeetingLimitModalOpen: (open: boolean) => void;
   tickMeetingTimer: () => void;
@@ -387,6 +389,8 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
           ? '/login'
           : authRoute === 'register'
           ? '/register'
+          : authRoute === 'admin'
+          ? '/admin'
           : `/b/${get().boardId}`;
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
@@ -422,6 +426,18 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         isEditLocked: !get().canEditBoard,
         isMeetingLimitModalOpen: false,
         authRoute: 'board',
+      });
+    },
+    updateAuthUser: (authUser) => {
+      try {
+        localStorage.setItem('collabspace_auth_user', JSON.stringify(authUser));
+        localStorage.setItem('collabspace_nickname', authUser.name);
+      } catch {
+        // Ignore storage errors
+      }
+      set({
+        authUser,
+        nickname: authUser.name,
       });
     },
     logout: () => {

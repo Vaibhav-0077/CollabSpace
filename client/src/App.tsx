@@ -22,6 +22,7 @@ import { MeetingLimitModal, MeetingLimitBanner } from './components/modals/Meeti
 import { ImportJSONModal } from './components/modals/ImportJSONModal';
 import { PresenterBar } from './components/presentation/PresenterBar';
 import { AuthPages } from './components/auth/AuthPages';
+import { AdminPage } from './components/admin/AdminPage';
 import { generateDiagramFromPrompt, compileAndInjectDiagram } from './services/aiCompiler';
 
 function BoardWorkspace({ visible }: { visible: boolean }) {
@@ -257,7 +258,7 @@ export function App() {
   const authToken = useCanvasStore((state) => state.authToken);
   const tickMeetingTimer = useCanvasStore((state) => state.tickMeetingTimer);
   const syncRouteFromLocation = useCanvasStore((state) => state.syncRouteFromLocation);
-  const setAuthSession = useCanvasStore((state) => state.setAuthSession);
+  const updateAuthUser = useCanvasStore((state) => state.updateAuthUser);
   const logout = useCanvasStore((state) => state.logout);
 
   const [hasEnteredBoard, setHasEnteredBoard] = useState(authRoute === 'board');
@@ -289,7 +290,7 @@ export function App() {
     fetchMeRequest(authToken)
       .then(({ user }) => {
         if (user) {
-          localStorage.setItem('collabspace_auth_user', JSON.stringify(user));
+          updateAuthUser(user);
         }
       })
       .catch((err) => {
@@ -297,11 +298,12 @@ export function App() {
           logout();
         }
       });
-  }, [authToken, setAuthSession, logout]);
+  }, [authToken, updateAuthUser, logout]);
 
   return (
     <>
-      {authRoute !== 'board' && <AuthPages />}
+      {(authRoute === 'login' || authRoute === 'register') && <AuthPages />}
+      {authRoute === 'admin' && <AdminPage />}
       {(hasEnteredBoard || authRoute === 'board') && (
         <BoardWorkspace visible={authRoute === 'board'} />
       )}

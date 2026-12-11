@@ -36,7 +36,7 @@ export const AuthPages: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  if (authRoute === 'board') return null;
+  if (authRoute !== 'login' && authRoute !== 'register') return null;
 
   const switchMode = (target: 'login' | 'register') => {
     setError(null);

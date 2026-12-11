@@ -15,6 +15,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Shield,
   ShieldCheck,
   SlidersHorizontal,
   ChevronDown,
@@ -460,11 +461,29 @@ export const TopBar: React.FC<TopBarProps> = ({
                   </div>
                   <span className="meeting-timer-pill unlocked topbar-account-status">
                     <ShieldCheck size={12} />
-                    <span>Unlimited</span>
+                    <span>{authUser.role === 'admin' ? 'Admin' : 'Unlimited'}</span>
                   </span>
                 </div>
 
                 <div className="export-menu-divider" />
+
+                {authUser.role === 'admin' && (
+                  <button
+                    type="button"
+                    className="export-menu-item"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      navigateTo('admin');
+                    }}
+                  >
+                    <Shield size={15} style={{ color: '#6366f1', flexShrink: 0 }} />
+                    <div className="export-item-text">
+                      <span className="export-item-title">Admin Panel</span>
+                      <span className="export-item-desc">Users, boards &amp; system overview</span>
+                    </div>
+                  </button>
+                )}
 
                 <button
                   type="button"
