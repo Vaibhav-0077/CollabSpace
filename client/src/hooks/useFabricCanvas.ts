@@ -308,9 +308,15 @@ function prepareHydratedObject(obj: any) {
   }
   if (obj.type === 'group') {
     const group = obj as Group;
-    if (group.getObjects().some((child) => isTextObject(child))) {
+    const groupChildren = group.getObjects();
+    groupChildren.forEach((child: any) => {
+      if (child.isConnector || child.type === 'line') {
+        attachArrowHead(child as Line);
+      }
+    });
+    if (groupChildren.some((child) => isTextObject(child))) {
       group.set({ subTargetCheck: true, interactive: false, objectCaching: false } as any);
-      group.getObjects().forEach((child: any) => {
+      groupChildren.forEach((child: any) => {
         if (isTextObject(child)) {
           child.set({ editable: true });
         } else if (!(group as any).isCompoundShape) {
@@ -480,6 +486,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const nextSlideRef = useRef<() => void>(() => {});
   const prevSlideRef = useRef<() => void>(() => {});
   const stopPresentationRef = useRef<() => void>(() => {});
+  const clipboardRef = useRef<{ objects: Record<string, any>[]; pasteCount: number } | null>(null);
+  const copySelectedRef = useRef<() => boolean>(() => false);
+  const pasteCopiedRef = useRef<() => Promise<void>>(async () => {});
+  const duplicateSelectedRef = useRef<() => Promise<void>>(async () => {});
 
   // Laser Pointer & Spotlight State
   const isLaserActiveRef = useRef<boolean>(false);
@@ -1970,11 +1980,31 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       // Duplicate Objects (Ctrl+D / Cmd+D)
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
-        const isInput = (e.target as HTMLElement).tagName === 'INPUT' || (e.target as HTMLElement).tagName === 'TEXTAREA' || (canvas.getActiveObject() as any)?.isEditing;
-        if (!isInput) {
+        if (!isInputFocused) {
           e.preventDefault();
-          duplicateSelected();
+          void duplicateSelectedRef.current();
           return;
+        }
+      }
+
+      // Copy Selected Canvas Objects (Ctrl+C / Cmd+C)
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c') {
+        if (!isInputFocused && canvas.getActiveObject()) {
+          if (copySelectedRef.current()) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+
+      // Cut Selected Canvas Objects (Ctrl+X / Cmd+X)
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'x') {
+        if (!isInputFocused && canvas.getActiveObject() && !blockIfLockedRef.current(true)) {
+          if (copySelectedRef.current()) {
+            e.preventDefault();
+            deleteSelected();
+            return;
+          }
         }
       }
 
@@ -2158,26 +2188,44 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         return;
       }
 
+      const clipboardMarker = e.clipboardData?.getData('text/plain') || '';
+      if (
+        clipboardMarker === 'collabspace:canvas-copy' &&
+        clipboardRef.current &&
+        clipboardRef.current.objects.length > 0
+      ) {
+        e.preventDefault();
+        void pasteCopiedRef.current();
+        return;
+      }
+
       const items = e.clipboardData?.items;
-      if (!items) return;
+      let pastedImage = false;
+      if (items) {
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          if (item.type.indexOf('image') !== -1) {
+            e.preventDefault();
+            pastedImage = true;
+            const file = item.getAsFile();
+            if (!file) continue;
 
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.type.indexOf('image') !== -1) {
-          e.preventDefault();
-          const file = item.getAsFile();
-          if (!file) continue;
-
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (!dataUrl) return;
-            const pastePos = lastMouseScenePointRef.current;
-            addImageFromURLRef.current(dataUrl, pastePos?.x, pastePos?.y);
-          };
-          reader.readAsDataURL(file);
-          break;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              const dataUrl = event.target?.result as string;
+              if (!dataUrl) return;
+              const pastePos = lastMouseScenePointRef.current;
+              addImageFromURLRef.current(dataUrl, pastePos?.x, pastePos?.y);
+            };
+            reader.readAsDataURL(file);
+            break;
+          }
         }
+      }
+
+      if (!pastedImage && clipboardRef.current && clipboardRef.current.objects.length > 0) {
+        e.preventDefault();
+        void pasteCopiedRef.current();
       }
     };
 
@@ -2835,48 +2883,107 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     updateSelectionStateRef.current();
   }, [saveHistory, setHasObjects]);
 
-  const duplicateSelected = useCallback(async () => {
-    if (blockIfLocked()) return;
+  /** Serializes selected canvas object(s) in scene coordinates (preserves connector direction, curvature & arrowheads). */
+  const serializeActiveSelection = useCallback((preserveSelection: boolean): Record<string, any>[] => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return [];
     const active = canvas.getActiveObject();
-    if (!active) return;
+    if (!active) return [];
 
     if (active.type === 'activeselection') {
-      const objects = (active as any).getObjects();
-      const clonedObjects: FabricObject[] = [];
-      for (const obj of objects) {
-        const cloned = await obj.clone();
-        const newId = nanoid(8);
-        cloned.set({
-          id: newId,
-          left: obj.left + 24,
-          top: obj.top + 24,
-        } as any);
-        canvas.add(cloned);
-        clonedObjects.push(cloned);
-      }
+      const members = [...(active as ActiveSelection).getObjects()];
+      if (members.length === 0) return [];
+      // Discard ActiveSelection briefly so each member reports scene coords instead of group-relative offsets
       canvas.discardActiveObject();
-      const sel = new ActiveSelection(clonedObjects, { canvas });
-      canvas.setActiveObject(sel);
+      const serialized = members.map((o: any) => o.toObject(CUSTOM_SERIALIZE_PROPS));
+      if (preserveSelection) {
+        canvas.setActiveObject(new ActiveSelection(members, { canvas }));
+      }
+      return serialized;
+    }
+
+    return [(active as any).toObject(CUSTOM_SERIALIZE_PROPS)];
+  }, []);
+
+  /** Enlivens serialized payloads with fresh IDs, re-attaches arrowheads/controls, and adds them onto canvas. */
+  const clonePayloadsOntoCanvas = useCallback(
+    async (rawPayloads: Record<string, any>[], offsetX: number, offsetY: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas || rawPayloads.length === 0) return;
+
+      const nextPayloads = prepareImportedObjects(rawPayloads, () => nanoid(8));
+      const newIds = new Set(nextPayloads.map((o) => o.id));
+
+      nextPayloads.forEach((payload) => {
+        if (typeof payload.left === 'number') payload.left += offsetX;
+        if (typeof payload.top === 'number') payload.top += offsetY;
+        // Detach connectors from original shapes unless the linked shape was copied in the same selection
+        if (payload.fromId && !newIds.has(payload.fromId)) {
+          delete payload.fromId;
+          delete payload.fromAnchor;
+        }
+        if (payload.toId && !newIds.has(payload.toId)) {
+          delete payload.toId;
+          delete payload.toAnchor;
+        }
+      });
+
+      const enlivened = await util.enlivenObjects(nextPayloads);
+      if (enlivened.length === 0) return;
+
+      const added: FabricObject[] = [];
+      enlivened.forEach((item) => {
+        prepareHydratedObject(item);
+        canvas.add(item as FabricObject);
+        if ((item as any).isFrame) {
+          canvas.sendObjectToBack(item as FabricObject);
+        }
+        added.push(item as FabricObject);
+      });
+
+      canvas.discardActiveObject();
+      if (added.length === 1) {
+        canvas.setActiveObject(added[0]);
+      } else {
+        canvas.setActiveObject(new ActiveSelection(added, { canvas }));
+      }
       canvas.requestRenderAll();
       saveHistory();
       updateSelectionStateRef.current();
-      return;
-    }
+    },
+    [saveHistory]
+  );
 
-    const cloned = await active.clone();
-    const newId = nanoid(8);
-    cloned.set({
-      id: newId,
-      left: active.left + 24,
-      top: active.top + 24,
-    } as any);
-    canvas.add(cloned);
-    canvas.setActiveObject(cloned);
-    canvas.requestRenderAll();
-    saveHistory();
-  }, [saveHistory]);
+  const copySelected = useCallback((): boolean => {
+    const serialized = serializeActiveSelection(true);
+    if (serialized.length === 0) return false;
+    clipboardRef.current = { objects: serialized, pasteCount: 0 };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText('collabspace:canvas-copy').catch(() => {
+        // Fallback relies on internal clipboardRef when clipboard write is restricted
+      });
+    }
+    return true;
+  }, [serializeActiveSelection]);
+  copySelectedRef.current = copySelected;
+
+  const pasteCopied = useCallback(async () => {
+    if (blockIfLocked()) return;
+    const clip = clipboardRef.current;
+    if (!clip || clip.objects.length === 0) return;
+    clip.pasteCount += 1;
+    const offset = 24 * clip.pasteCount;
+    await clonePayloadsOntoCanvas(clip.objects, offset, offset);
+  }, [blockIfLocked, clonePayloadsOntoCanvas]);
+  pasteCopiedRef.current = pasteCopied;
+
+  const duplicateSelected = useCallback(async () => {
+    if (blockIfLocked()) return;
+    const serialized = serializeActiveSelection(false);
+    if (serialized.length === 0) return;
+    await clonePayloadsOntoCanvas(serialized, 24, 24);
+  }, [blockIfLocked, clonePayloadsOntoCanvas, serializeActiveSelection]);
+  duplicateSelectedRef.current = duplicateSelected;
 
   // Group Multi-Selected Objects (Ctrl+G)
   const groupSelected = useCallback(() => {
