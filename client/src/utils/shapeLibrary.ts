@@ -83,6 +83,7 @@ export const SHAPE_CATEGORIES: ShapeCategory[] = [
   'Frameworks & Libraries',
   'Databases & Messaging',
   'Cloud, DevOps & Tools',
+  'AI & SaaS Services',
 ];
 
 export const DRAWIO_SHAPES: DrawioShapeDef[] = [

@@ -49,13 +49,87 @@ import {
   siNginx,
   siPostman,
   siNpm,
+  siHtml5,
+  siCss,
+  siPhp,
+  siRuby,
+  siSwift,
+  siKotlin,
+  siDart,
+  siScala,
+  siR,
+  siC,
+  siDotnet,
+  siDeno,
+  siBun,
+  siSolidity,
+  siWebassembly,
+  siSvelte,
+  siNuxt,
+  siNestjs,
+  siFlask,
+  siLaravel,
+  siRubyonrails,
+  siFlutter,
+  siRedux,
+  siReactquery,
+  siTrpc,
+  siDrizzle,
+  siAstro,
+  siRemix,
+  siElectron,
+  siTauri,
+  siBootstrap,
+  siMui,
+  siSass,
+  siThreedotjs,
+  siVitest,
+  siCypress,
+  siMariadb,
+  siApachecassandra,
+  siCockroachlabs,
+  siInfluxdb,
+  siNeo4j,
+  siClickhouse,
+  siAppwrite,
+  siTerraform,
+  siAnsible,
+  siJenkins,
+  siGithubactions,
+  siGitlab,
+  siBitbucket,
+  siRender,
+  siNetlify,
+  siRailway,
+  siCloudflareworkers,
+  siApache,
+  siCaddy,
+  siTraefikproxy,
+  siPrometheus,
+  siGrafana,
+  siSentry,
+  siFigma,
+  siSwagger,
+  siPnpm,
+  siYarn,
+  siWebpack,
+  siEslint,
+  siGooglegemini,
+  siAnthropic,
+  siHuggingface,
+  siLangchain,
+  siOllama,
+  siAuth0,
+  siJsonwebtokens,
+  siStripe,
 } from 'simple-icons';
 
 export type TechCategory =
   | 'Languages & Runtimes'
   | 'Frameworks & Libraries'
   | 'Databases & Messaging'
-  | 'Cloud, DevOps & Tools';
+  | 'Cloud, DevOps & Tools'
+  | 'AI & SaaS Services';
 
 export type TechShapeId =
   | 'tech-nodejs'
@@ -66,6 +140,21 @@ export type TechShapeId =
   | 'tech-go'
   | 'tech-rust'
   | 'tech-cpp'
+  | 'tech-html5'
+  | 'tech-css'
+  | 'tech-c'
+  | 'tech-dotnet'
+  | 'tech-php'
+  | 'tech-ruby'
+  | 'tech-swift'
+  | 'tech-kotlin'
+  | 'tech-dart'
+  | 'tech-scala'
+  | 'tech-r'
+  | 'tech-deno'
+  | 'tech-bun'
+  | 'tech-solidity'
+  | 'tech-wasm'
   | 'tech-react'
   | 'tech-nextjs'
   | 'tech-vue'
@@ -85,6 +174,27 @@ export type TechShapeId =
   | 'tech-pandas'
   | 'tech-sklearn'
   | 'tech-jest'
+  | 'tech-svelte'
+  | 'tech-nuxt'
+  | 'tech-nestjs'
+  | 'tech-flask'
+  | 'tech-laravel'
+  | 'tech-rails'
+  | 'tech-flutter'
+  | 'tech-redux'
+  | 'tech-reactquery'
+  | 'tech-trpc'
+  | 'tech-drizzle'
+  | 'tech-astro'
+  | 'tech-remix'
+  | 'tech-electron'
+  | 'tech-tauri'
+  | 'tech-bootstrap'
+  | 'tech-mui'
+  | 'tech-sass'
+  | 'tech-threejs'
+  | 'tech-vitest'
+  | 'tech-cypress'
   | 'tech-mongodb'
   | 'tech-postgresql'
   | 'tech-mysql'
@@ -95,6 +205,13 @@ export type TechShapeId =
   | 'tech-elastic'
   | 'tech-kafka'
   | 'tech-rabbitmq'
+  | 'tech-mariadb'
+  | 'tech-cassandra'
+  | 'tech-cockroachdb'
+  | 'tech-influxdb'
+  | 'tech-neo4j'
+  | 'tech-clickhouse'
+  | 'tech-appwrite'
   | 'tech-docker'
   | 'tech-kubernetes'
   | 'tech-gcp'
@@ -105,7 +222,37 @@ export type TechShapeId =
   | 'tech-linux'
   | 'tech-nginx'
   | 'tech-postman'
-  | 'tech-npm';
+  | 'tech-npm'
+  | 'tech-terraform'
+  | 'tech-ansible'
+  | 'tech-jenkins'
+  | 'tech-ghactions'
+  | 'tech-gitlab'
+  | 'tech-bitbucket'
+  | 'tech-render'
+  | 'tech-netlify'
+  | 'tech-railway'
+  | 'tech-cfworkers'
+  | 'tech-apache'
+  | 'tech-caddy'
+  | 'tech-traefik'
+  | 'tech-prometheus'
+  | 'tech-grafana'
+  | 'tech-sentry'
+  | 'tech-figma'
+  | 'tech-swagger'
+  | 'tech-pnpm'
+  | 'tech-yarn'
+  | 'tech-webpack'
+  | 'tech-eslint'
+  | 'tech-gemini'
+  | 'tech-anthropic'
+  | 'tech-huggingface'
+  | 'tech-langchain'
+  | 'tech-ollama'
+  | 'tech-auth0'
+  | 'tech-jwt'
+  | 'tech-stripe';
 
 export interface TechIconEntry {
   id: TechShapeId;
@@ -186,6 +333,130 @@ export const TECH_ICONS: TechIconEntry[] = [
     path: siCplusplus.path,
     hex: siCplusplus.hex,
     keywords: ['cpp', 'c++', 'systems', 'compiled'],
+  },
+  {
+    id: 'tech-html5',
+    name: 'HTML5',
+    category: 'Languages & Runtimes',
+    path: siHtml5.path,
+    hex: siHtml5.hex,
+    keywords: ['html', 'html5', 'markup', 'web', 'frontend'],
+  },
+  {
+    id: 'tech-css',
+    name: 'CSS3',
+    category: 'Languages & Runtimes',
+    path: siCss.path,
+    hex: siCss.hex,
+    keywords: ['css', 'css3', 'styles', 'web', 'frontend'],
+  },
+  {
+    id: 'tech-c',
+    name: 'C',
+    category: 'Languages & Runtimes',
+    path: siC.path,
+    hex: siC.hex,
+    badgeBg: '#0f172a',
+    keywords: ['c', 'clang', 'embedded', 'systems', 'kernel'],
+  },
+  {
+    id: 'tech-dotnet',
+    name: '.NET / C#',
+    category: 'Languages & Runtimes',
+    path: siDotnet.path,
+    hex: siDotnet.hex,
+    keywords: ['dotnet', 'csharp', 'c#', 'aspnet', 'microsoft', 'backend'],
+  },
+  {
+    id: 'tech-php',
+    name: 'PHP',
+    category: 'Languages & Runtimes',
+    path: siPhp.path,
+    hex: siPhp.hex,
+    keywords: ['php', 'web', 'backend', 'laravel', 'server'],
+  },
+  {
+    id: 'tech-ruby',
+    name: 'Ruby',
+    category: 'Languages & Runtimes',
+    path: siRuby.path,
+    hex: siRuby.hex,
+    keywords: ['ruby', 'rb', 'rails', 'backend', 'script'],
+  },
+  {
+    id: 'tech-swift',
+    name: 'Swift',
+    category: 'Languages & Runtimes',
+    path: siSwift.path,
+    hex: siSwift.hex,
+    keywords: ['swift', 'ios', 'macos', 'apple', 'mobile'],
+  },
+  {
+    id: 'tech-kotlin',
+    name: 'Kotlin',
+    category: 'Languages & Runtimes',
+    path: siKotlin.path,
+    hex: siKotlin.hex,
+    keywords: ['kotlin', 'android', 'jvm', 'mobile', 'backend'],
+  },
+  {
+    id: 'tech-dart',
+    name: 'Dart',
+    category: 'Languages & Runtimes',
+    path: siDart.path,
+    hex: siDart.hex,
+    keywords: ['dart', 'flutter', 'mobile', 'cross-platform'],
+  },
+  {
+    id: 'tech-scala',
+    name: 'Scala',
+    category: 'Languages & Runtimes',
+    path: siScala.path,
+    hex: siScala.hex,
+    keywords: ['scala', 'jvm', 'spark', 'functional', 'data'],
+  },
+  {
+    id: 'tech-r',
+    name: 'R Lang',
+    category: 'Languages & Runtimes',
+    path: siR.path,
+    hex: siR.hex,
+    keywords: ['r', 'statistics', 'data science', 'analytics'],
+  },
+  {
+    id: 'tech-deno',
+    name: 'Deno',
+    category: 'Languages & Runtimes',
+    path: siDeno.path,
+    hex: siDeno.hex,
+    darkMono: true,
+    keywords: ['deno', 'typescript', 'javascript', 'runtime'],
+  },
+  {
+    id: 'tech-bun',
+    name: 'Bun',
+    category: 'Languages & Runtimes',
+    path: siBun.path,
+    hex: siBun.hex,
+    darkMono: true,
+    keywords: ['bun', 'javascript', 'typescript', 'runtime', 'bundler'],
+  },
+  {
+    id: 'tech-solidity',
+    name: 'Solidity',
+    category: 'Languages & Runtimes',
+    path: siSolidity.path,
+    hex: siSolidity.hex,
+    darkMono: true,
+    keywords: ['solidity', 'ethereum', 'smart contract', 'web3', 'blockchain'],
+  },
+  {
+    id: 'tech-wasm',
+    name: 'WebAssembly',
+    category: 'Languages & Runtimes',
+    path: siWebassembly.path,
+    hex: siWebassembly.hex,
+    keywords: ['wasm', 'webassembly', 'binary', 'browser', 'systems'],
   },
 
   // Frameworks & Libraries
@@ -349,6 +620,178 @@ export const TECH_ICONS: TechIconEntry[] = [
     hex: siJest.hex,
     keywords: ['jest', 'testing', 'unit test', 'javascript'],
   },
+  {
+    id: 'tech-svelte',
+    name: 'Svelte',
+    category: 'Frameworks & Libraries',
+    path: siSvelte.path,
+    hex: siSvelte.hex,
+    keywords: ['svelte', 'sveltekit', 'frontend', 'ui', 'framework'],
+  },
+  {
+    id: 'tech-nuxt',
+    name: 'Nuxt',
+    category: 'Frameworks & Libraries',
+    path: siNuxt.path,
+    hex: siNuxt.hex,
+    keywords: ['nuxt', 'nuxtjs', 'vue', 'ssr', 'fullstack'],
+  },
+  {
+    id: 'tech-nestjs',
+    name: 'NestJS',
+    category: 'Frameworks & Libraries',
+    path: siNestjs.path,
+    hex: siNestjs.hex,
+    keywords: ['nestjs', 'nest', 'node', 'typescript', 'backend', 'api'],
+  },
+  {
+    id: 'tech-flask',
+    name: 'Flask',
+    category: 'Frameworks & Libraries',
+    path: siFlask.path,
+    hex: siFlask.hex,
+    keywords: ['flask', 'python', 'api', 'wsgi', 'backend'],
+  },
+  {
+    id: 'tech-laravel',
+    name: 'Laravel',
+    category: 'Frameworks & Libraries',
+    path: siLaravel.path,
+    hex: siLaravel.hex,
+    keywords: ['laravel', 'php', 'web', 'mvc', 'backend'],
+  },
+  {
+    id: 'tech-rails',
+    name: 'Ruby on Rails',
+    category: 'Frameworks & Libraries',
+    path: siRubyonrails.path,
+    hex: siRubyonrails.hex,
+    keywords: ['rails', 'ruby', 'rubyonrails', 'mvc', 'backend'],
+  },
+  {
+    id: 'tech-flutter',
+    name: 'Flutter',
+    category: 'Frameworks & Libraries',
+    path: siFlutter.path,
+    hex: siFlutter.hex,
+    keywords: ['flutter', 'dart', 'mobile', 'ios', 'android', 'ui'],
+  },
+  {
+    id: 'tech-redux',
+    name: 'Redux',
+    category: 'Frameworks & Libraries',
+    path: siRedux.path,
+    hex: siRedux.hex,
+    keywords: ['redux', 'state', 'store', 'react', 'frontend'],
+  },
+  {
+    id: 'tech-reactquery',
+    name: 'TanStack Query',
+    category: 'Frameworks & Libraries',
+    path: siReactquery.path,
+    hex: siReactquery.hex,
+    keywords: ['react query', 'tanstack', 'cache', 'fetch', 'react'],
+  },
+  {
+    id: 'tech-trpc',
+    name: 'tRPC',
+    category: 'Frameworks & Libraries',
+    path: siTrpc.path,
+    hex: siTrpc.hex,
+    keywords: ['trpc', 'rpc', 'typescript', 'api', 'fullstack'],
+  },
+  {
+    id: 'tech-drizzle',
+    name: 'Drizzle ORM',
+    category: 'Frameworks & Libraries',
+    path: siDrizzle.path,
+    hex: siDrizzle.hex,
+    badgeBg: '#0f172a',
+    keywords: ['drizzle', 'orm', 'sql', 'typescript', 'database'],
+  },
+  {
+    id: 'tech-astro',
+    name: 'Astro',
+    category: 'Frameworks & Libraries',
+    path: siAstro.path,
+    hex: siAstro.hex,
+    keywords: ['astro', 'ssg', 'web', 'content', 'frontend'],
+  },
+  {
+    id: 'tech-remix',
+    name: 'Remix',
+    category: 'Frameworks & Libraries',
+    path: siRemix.path,
+    hex: siRemix.hex,
+    darkMono: true,
+    keywords: ['remix', 'react', 'ssr', 'fullstack', 'router'],
+  },
+  {
+    id: 'tech-electron',
+    name: 'Electron',
+    category: 'Frameworks & Libraries',
+    path: siElectron.path,
+    hex: siElectron.hex,
+    keywords: ['electron', 'desktop', 'app', 'chromium', 'node'],
+  },
+  {
+    id: 'tech-tauri',
+    name: 'Tauri',
+    category: 'Frameworks & Libraries',
+    path: siTauri.path,
+    hex: siTauri.hex,
+    keywords: ['tauri', 'desktop', 'rust', 'webview', 'app'],
+  },
+  {
+    id: 'tech-bootstrap',
+    name: 'Bootstrap',
+    category: 'Frameworks & Libraries',
+    path: siBootstrap.path,
+    hex: siBootstrap.hex,
+    keywords: ['bootstrap', 'css', 'ui', 'grid', 'components'],
+  },
+  {
+    id: 'tech-mui',
+    name: 'Material UI',
+    category: 'Frameworks & Libraries',
+    path: siMui.path,
+    hex: siMui.hex,
+    keywords: ['mui', 'material ui', 'react', 'ui', 'design system'],
+  },
+  {
+    id: 'tech-sass',
+    name: 'Sass / SCSS',
+    category: 'Frameworks & Libraries',
+    path: siSass.path,
+    hex: siSass.hex,
+    keywords: ['sass', 'scss', 'css', 'preprocessor', 'styling'],
+  },
+  {
+    id: 'tech-threejs',
+    name: 'Three.js',
+    category: 'Frameworks & Libraries',
+    path: siThreedotjs.path,
+    hex: siThreedotjs.hex,
+    darkMono: true,
+    keywords: ['threejs', 'webgl', '3d', 'canvas', 'graphics'],
+  },
+  {
+    id: 'tech-vitest',
+    name: 'Vitest',
+    category: 'Frameworks & Libraries',
+    path: siVitest.path,
+    hex: siVitest.hex,
+    badgeBg: '#0f172a',
+    keywords: ['vitest', 'vite', 'testing', 'unit test'],
+  },
+  {
+    id: 'tech-cypress',
+    name: 'Cypress',
+    category: 'Frameworks & Libraries',
+    path: siCypress.path,
+    hex: siCypress.hex,
+    keywords: ['cypress', 'e2e', 'testing', 'qa', 'automation'],
+  },
 
   // Databases & Messaging
   {
@@ -433,6 +876,64 @@ export const TECH_ICONS: TechIconEntry[] = [
     path: siRabbitmq.path,
     hex: siRabbitmq.hex,
     keywords: ['rabbitmq', 'amqp', 'queue', 'message', 'broker'],
+  },
+  {
+    id: 'tech-mariadb',
+    name: 'MariaDB',
+    category: 'Databases & Messaging',
+    path: siMariadb.path,
+    hex: siMariadb.hex,
+    darkMono: true,
+    keywords: ['mariadb', 'sql', 'mysql', 'database', 'db'],
+  },
+  {
+    id: 'tech-cassandra',
+    name: 'Cassandra',
+    category: 'Databases & Messaging',
+    path: siApachecassandra.path,
+    hex: siApachecassandra.hex,
+    keywords: ['cassandra', 'apache', 'nosql', 'distributed', 'db'],
+  },
+  {
+    id: 'tech-cockroachdb',
+    name: 'CockroachDB',
+    category: 'Databases & Messaging',
+    path: siCockroachlabs.path,
+    hex: siCockroachlabs.hex,
+    keywords: ['cockroachdb', 'sql', 'distributed', 'database', 'db'],
+  },
+  {
+    id: 'tech-influxdb',
+    name: 'InfluxDB',
+    category: 'Databases & Messaging',
+    path: siInfluxdb.path,
+    hex: siInfluxdb.hex,
+    keywords: ['influxdb', 'timeseries', 'metrics', 'telemetry', 'db'],
+  },
+  {
+    id: 'tech-neo4j',
+    name: 'Neo4j',
+    category: 'Databases & Messaging',
+    path: siNeo4j.path,
+    hex: siNeo4j.hex,
+    keywords: ['neo4j', 'graph', 'cypher', 'database', 'db'],
+  },
+  {
+    id: 'tech-clickhouse',
+    name: 'ClickHouse',
+    category: 'Databases & Messaging',
+    path: siClickhouse.path,
+    hex: siClickhouse.hex,
+    badgeBg: '#0f172a',
+    keywords: ['clickhouse', 'olap', 'analytics', 'warehouse', 'db'],
+  },
+  {
+    id: 'tech-appwrite',
+    name: 'Appwrite',
+    category: 'Databases & Messaging',
+    path: siAppwrite.path,
+    hex: siAppwrite.hex,
+    keywords: ['appwrite', 'baas', 'auth', 'database', 'storage'],
   },
 
   // Cloud, DevOps & Tools
@@ -526,6 +1027,258 @@ export const TECH_ICONS: TechIconEntry[] = [
     path: siNpm.path,
     hex: siNpm.hex,
     keywords: ['npm', 'package', 'node', 'registry', 'library'],
+  },
+  {
+    id: 'tech-terraform',
+    name: 'Terraform',
+    category: 'Cloud, DevOps & Tools',
+    path: siTerraform.path,
+    hex: siTerraform.hex,
+    keywords: ['terraform', 'iac', 'infrastructure', 'cloud', 'devops'],
+  },
+  {
+    id: 'tech-ansible',
+    name: 'Ansible',
+    category: 'Cloud, DevOps & Tools',
+    path: siAnsible.path,
+    hex: siAnsible.hex,
+    keywords: ['ansible', 'automation', 'devops', 'provisioning'],
+  },
+  {
+    id: 'tech-jenkins',
+    name: 'Jenkins',
+    category: 'Cloud, DevOps & Tools',
+    path: siJenkins.path,
+    hex: siJenkins.hex,
+    keywords: ['jenkins', 'ci', 'cd', 'pipeline', 'build'],
+  },
+  {
+    id: 'tech-ghactions',
+    name: 'GH Actions',
+    category: 'Cloud, DevOps & Tools',
+    path: siGithubactions.path,
+    hex: siGithubactions.hex,
+    keywords: ['github actions', 'cicd', 'workflow', 'automation'],
+  },
+  {
+    id: 'tech-gitlab',
+    name: 'GitLab',
+    category: 'Cloud, DevOps & Tools',
+    path: siGitlab.path,
+    hex: siGitlab.hex,
+    keywords: ['gitlab', 'git', 'repo', 'ci', 'devops'],
+  },
+  {
+    id: 'tech-bitbucket',
+    name: 'Bitbucket',
+    category: 'Cloud, DevOps & Tools',
+    path: siBitbucket.path,
+    hex: siBitbucket.hex,
+    keywords: ['bitbucket', 'git', 'atlassian', 'repo'],
+  },
+  {
+    id: 'tech-render',
+    name: 'Render',
+    category: 'Cloud, DevOps & Tools',
+    path: siRender.path,
+    hex: siRender.hex,
+    darkMono: true,
+    keywords: ['render', 'hosting', 'deploy', 'paas', 'cloud'],
+  },
+  {
+    id: 'tech-netlify',
+    name: 'Netlify',
+    category: 'Cloud, DevOps & Tools',
+    path: siNetlify.path,
+    hex: siNetlify.hex,
+    darkMono: true,
+    keywords: ['netlify', 'hosting', 'deploy', 'jamstack', 'edge'],
+  },
+  {
+    id: 'tech-railway',
+    name: 'Railway',
+    category: 'Cloud, DevOps & Tools',
+    path: siRailway.path,
+    hex: siRailway.hex,
+    darkMono: true,
+    keywords: ['railway', 'hosting', 'deploy', 'cloud', 'infra'],
+  },
+  {
+    id: 'tech-cfworkers',
+    name: 'CF Workers',
+    category: 'Cloud, DevOps & Tools',
+    path: siCloudflareworkers.path,
+    hex: siCloudflareworkers.hex,
+    keywords: ['cloudflare workers', 'edge', 'serverless', 'compute'],
+  },
+  {
+    id: 'tech-apache',
+    name: 'Apache HTTP',
+    category: 'Cloud, DevOps & Tools',
+    path: siApache.path,
+    hex: siApache.hex,
+    keywords: ['apache', 'httpd', 'web server', 'proxy'],
+  },
+  {
+    id: 'tech-caddy',
+    name: 'Caddy',
+    category: 'Cloud, DevOps & Tools',
+    path: siCaddy.path,
+    hex: siCaddy.hex,
+    keywords: ['caddy', 'reverse proxy', 'tls', 'https', 'server'],
+  },
+  {
+    id: 'tech-traefik',
+    name: 'Traefik',
+    category: 'Cloud, DevOps & Tools',
+    path: siTraefikproxy.path,
+    hex: siTraefikproxy.hex,
+    keywords: ['traefik', 'ingress', 'proxy', 'gateway', 'kubernetes'],
+  },
+  {
+    id: 'tech-prometheus',
+    name: 'Prometheus',
+    category: 'Cloud, DevOps & Tools',
+    path: siPrometheus.path,
+    hex: siPrometheus.hex,
+    keywords: ['prometheus', 'monitoring', 'metrics', 'observability'],
+  },
+  {
+    id: 'tech-grafana',
+    name: 'Grafana',
+    category: 'Cloud, DevOps & Tools',
+    path: siGrafana.path,
+    hex: siGrafana.hex,
+    keywords: ['grafana', 'dashboard', 'metrics', 'logs', 'observability'],
+  },
+  {
+    id: 'tech-sentry',
+    name: 'Sentry',
+    category: 'Cloud, DevOps & Tools',
+    path: siSentry.path,
+    hex: siSentry.hex,
+    keywords: ['sentry', 'error tracking', 'apm', 'monitoring'],
+  },
+  {
+    id: 'tech-figma',
+    name: 'Figma',
+    category: 'Cloud, DevOps & Tools',
+    path: siFigma.path,
+    hex: siFigma.hex,
+    keywords: ['figma', 'design', 'ui', 'ux', 'wireframe', 'prototype'],
+  },
+  {
+    id: 'tech-swagger',
+    name: 'Swagger',
+    category: 'Cloud, DevOps & Tools',
+    path: siSwagger.path,
+    hex: siSwagger.hex,
+    badgeBg: '#0f172a',
+    keywords: ['swagger', 'openapi', 'api', 'docs', 'rest'],
+  },
+  {
+    id: 'tech-pnpm',
+    name: 'pnpm',
+    category: 'Cloud, DevOps & Tools',
+    path: siPnpm.path,
+    hex: siPnpm.hex,
+    keywords: ['pnpm', 'package', 'node', 'monorepo'],
+  },
+  {
+    id: 'tech-yarn',
+    name: 'Yarn',
+    category: 'Cloud, DevOps & Tools',
+    path: siYarn.path,
+    hex: siYarn.hex,
+    keywords: ['yarn', 'package', 'node', 'javascript'],
+  },
+  {
+    id: 'tech-webpack',
+    name: 'Webpack',
+    category: 'Cloud, DevOps & Tools',
+    path: siWebpack.path,
+    hex: siWebpack.hex,
+    badgeBg: '#0f172a',
+    keywords: ['webpack', 'bundler', 'build', 'javascript'],
+  },
+  {
+    id: 'tech-eslint',
+    name: 'ESLint',
+    category: 'Cloud, DevOps & Tools',
+    path: siEslint.path,
+    hex: siEslint.hex,
+    keywords: ['eslint', 'linter', 'code quality', 'typescript', 'js'],
+  },
+
+  // AI & SaaS Services
+  {
+    id: 'tech-gemini',
+    name: 'Gemini AI',
+    category: 'AI & SaaS Services',
+    path: siGooglegemini.path,
+    hex: siGooglegemini.hex,
+    keywords: ['gemini', 'google', 'ai', 'llm', 'genai'],
+  },
+  {
+    id: 'tech-anthropic',
+    name: 'Anthropic',
+    category: 'AI & SaaS Services',
+    path: siAnthropic.path,
+    hex: siAnthropic.hex,
+    darkMono: true,
+    keywords: ['anthropic', 'claude', 'ai', 'llm', 'agent'],
+  },
+  {
+    id: 'tech-huggingface',
+    name: 'Hugging Face',
+    category: 'AI & SaaS Services',
+    path: siHuggingface.path,
+    hex: siHuggingface.hex,
+    badgeBg: '#0f172a',
+    keywords: ['huggingface', 'transformers', 'ml', 'models', 'ai'],
+  },
+  {
+    id: 'tech-langchain',
+    name: 'LangChain',
+    category: 'AI & SaaS Services',
+    path: siLangchain.path,
+    hex: siLangchain.hex,
+    badgeBg: '#0f172a',
+    keywords: ['langchain', 'rag', 'agents', 'llm', 'ai'],
+  },
+  {
+    id: 'tech-ollama',
+    name: 'Ollama',
+    category: 'AI & SaaS Services',
+    path: siOllama.path,
+    hex: siOllama.hex,
+    darkMono: true,
+    keywords: ['ollama', 'local llm', 'inference', 'ai'],
+  },
+  {
+    id: 'tech-auth0',
+    name: 'Auth0',
+    category: 'AI & SaaS Services',
+    path: siAuth0.path,
+    hex: siAuth0.hex,
+    keywords: ['auth0', 'oauth', 'sso', 'jwt', 'authentication'],
+  },
+  {
+    id: 'tech-jwt',
+    name: 'JWT',
+    category: 'AI & SaaS Services',
+    path: siJsonwebtokens.path,
+    hex: siJsonwebtokens.hex,
+    darkMono: true,
+    keywords: ['jwt', 'token', 'auth', 'security', 'session'],
+  },
+  {
+    id: 'tech-stripe',
+    name: 'Stripe',
+    category: 'AI & SaaS Services',
+    path: siStripe.path,
+    hex: siStripe.hex,
+    keywords: ['stripe', 'payments', 'billing', 'checkout', 'webhook'],
   },
 ];
 
