@@ -9,6 +9,7 @@ import {
   type FabricObject,
 } from 'fabric';
 import { nanoid } from 'nanoid';
+import { createSmartConnector } from './connectors';
 import {
   TECH_ICONS,
   TECH_ICON_BY_ID,
@@ -16,6 +17,23 @@ import {
   type TechShapeId,
   type TechCategory,
 } from './techIcons';
+
+export type ArrowShapeId =
+  | 'arrow-right'
+  | 'arrow-left'
+  | 'arrow-up'
+  | 'arrow-down'
+  | 'arrow-both'
+  | 'arrow-curved'
+  | 'arrow-dashed'
+  | 'arrow-double-dashed'
+  | 'block-arrow-left'
+  | 'block-arrow-up'
+  | 'block-arrow-down'
+  | 'block-arrow-double'
+  | 'chevron-arrow'
+  | 'bent-arrow'
+  | 'u-turn-arrow';
 
 export type BaseDrawioShapeId =
   | 'user-actor'
@@ -40,11 +58,12 @@ export type BaseDrawioShapeId =
   | 'mobile'
   | 'container';
 
-export type DrawioShapeId = BaseDrawioShapeId | TechShapeId;
+export type DrawioShapeId = BaseDrawioShapeId | ArrowShapeId | TechShapeId;
 
 export type ShapeCategory =
   | 'Users & People'
   | 'Flowchart & Logic'
+  | 'Arrows & Connectors'
   | 'Cloud, System & UI'
   | TechCategory;
 
@@ -58,6 +77,7 @@ export interface DrawioShapeDef {
 export const SHAPE_CATEGORIES: ShapeCategory[] = [
   'Users & People',
   'Flowchart & Logic',
+  'Arrows & Connectors',
   'Cloud, System & UI',
   'Languages & Runtimes',
   'Frameworks & Libraries',
@@ -154,6 +174,98 @@ export const DRAWIO_SHAPES: DrawioShapeDef[] = [
     keywords: ['star', 'favorite', 'highlight', 'priority', 'rating'],
   },
 
+  // Arrows & Connectors
+  {
+    id: 'arrow-right',
+    name: 'Right Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'right', 'connector', 'line', 'direction', 'next'],
+  },
+  {
+    id: 'arrow-left',
+    name: 'Left Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'left', 'connector', 'back', 'previous', 'direction'],
+  },
+  {
+    id: 'arrow-up',
+    name: 'Up Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'up', 'connector', 'top', 'upload', 'direction'],
+  },
+  {
+    id: 'arrow-down',
+    name: 'Down Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'down', 'connector', 'bottom', 'download', 'direction'],
+  },
+  {
+    id: 'arrow-both',
+    name: 'Two-Way',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'double', 'both', 'bidirectional', 'sync', 'two-way'],
+  },
+  {
+    id: 'arrow-curved',
+    name: 'Curved Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'curve', 'curved', 'arc', 'bend', 'connector'],
+  },
+  {
+    id: 'arrow-dashed',
+    name: 'Dashed Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'dashed', 'dotted', 'async', 'optional', 'dependency'],
+  },
+  {
+    id: 'arrow-double-dashed',
+    name: 'Dash Two-Way',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'dashed', 'both', 'bidirectional', 'async', 'sync'],
+  },
+  {
+    id: 'block-arrow-left',
+    name: 'Block Left',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'block', 'left', 'wide', 'back', 'direction'],
+  },
+  {
+    id: 'block-arrow-up',
+    name: 'Block Up',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'block', 'up', 'wide', 'north', 'direction'],
+  },
+  {
+    id: 'block-arrow-down',
+    name: 'Block Down',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'block', 'down', 'wide', 'south', 'direction'],
+  },
+  {
+    id: 'block-arrow-double',
+    name: 'Double Block',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'block', 'double', 'two-way', 'bidirectional'],
+  },
+  {
+    id: 'chevron-arrow',
+    name: 'Chevron',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'chevron', 'step', 'stage', 'pipeline', 'process'],
+  },
+  {
+    id: 'bent-arrow',
+    name: 'L-Turn Arrow',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'bent', 'corner', 'elbow', 'turn', '90'],
+  },
+  {
+    id: 'u-turn-arrow',
+    name: 'U-Turn Loop',
+    category: 'Arrows & Connectors',
+    keywords: ['arrow', 'uturn', 'loop', 'return', 'retry', 'cycle'],
+  },
+
   // Cloud, System & UI
   {
     id: 'cloud',
@@ -215,6 +327,89 @@ interface BuildShapeOptions {
   sublabel?: string;
 }
 
+interface ConnectorPreset {
+  dx1: number;
+  dy1: number;
+  dx2: number;
+  dy2: number;
+  isCurved?: boolean;
+  curvature?: number;
+  arrowhead: 'end' | 'both' | 'none';
+  strokeDashArray?: number[];
+}
+
+const CONNECTOR_ARROW_PRESETS: Partial<Record<ArrowShapeId, ConnectorPreset>> = {
+  'arrow-right': { dx1: -75, dy1: 0, dx2: 75, dy2: 0, arrowhead: 'end' },
+  'arrow-left': { dx1: 75, dy1: 0, dx2: -75, dy2: 0, arrowhead: 'end' },
+  'arrow-up': { dx1: 0, dy1: 75, dx2: 0, dy2: -75, arrowhead: 'end' },
+  'arrow-down': { dx1: 0, dy1: -75, dx2: 0, dy2: 75, arrowhead: 'end' },
+  'arrow-both': { dx1: -80, dy1: 0, dx2: 80, dy2: 0, arrowhead: 'both' },
+  'arrow-curved': { dx1: -75, dy1: 18, dx2: 75, dy2: 18, isCurved: true, curvature: -52, arrowhead: 'end' },
+  'arrow-dashed': { dx1: -75, dy1: 0, dx2: 75, dy2: 0, arrowhead: 'end', strokeDashArray: [8, 6] },
+  'arrow-double-dashed': { dx1: -80, dy1: 0, dx2: 80, dy2: 0, arrowhead: 'both', strokeDashArray: [8, 6] },
+};
+
+const BLOCK_ARROW_POLYGONS: Partial<Record<ArrowShapeId, { x: number; y: number }[]>> = {
+  'block-arrow-left': [
+    { x: 0, y: 44 },
+    { x: 56, y: 0 },
+    { x: 56, y: 24 },
+    { x: 146, y: 24 },
+    { x: 146, y: 64 },
+    { x: 56, y: 64 },
+    { x: 56, y: 88 },
+  ],
+  'block-arrow-up': [
+    { x: 44, y: 0 },
+    { x: 88, y: 56 },
+    { x: 64, y: 56 },
+    { x: 64, y: 146 },
+    { x: 24, y: 146 },
+    { x: 24, y: 56 },
+    { x: 0, y: 56 },
+  ],
+  'block-arrow-down': [
+    { x: 24, y: 0 },
+    { x: 64, y: 0 },
+    { x: 64, y: 90 },
+    { x: 88, y: 90 },
+    { x: 44, y: 146 },
+    { x: 0, y: 90 },
+    { x: 24, y: 90 },
+  ],
+  'block-arrow-double': [
+    { x: 0, y: 40 },
+    { x: 44, y: 0 },
+    { x: 44, y: 22 },
+    { x: 116, y: 22 },
+    { x: 116, y: 0 },
+    { x: 160, y: 40 },
+    { x: 116, y: 80 },
+    { x: 116, y: 58 },
+    { x: 44, y: 58 },
+    { x: 44, y: 80 },
+  ],
+  'chevron-arrow': [
+    { x: 0, y: 0 },
+    { x: 105, y: 0 },
+    { x: 140, y: 42 },
+    { x: 105, y: 84 },
+    { x: 0, y: 84 },
+    { x: 35, y: 42 },
+  ],
+  'bent-arrow': [
+    { x: 0, y: 120 },
+    { x: 0, y: 24 },
+    { x: 76, y: 24 },
+    { x: 76, y: 0 },
+    { x: 120, y: 42 },
+    { x: 76, y: 84 },
+    { x: 76, y: 60 },
+    { x: 36, y: 60 },
+    { x: 36, y: 120 },
+  ],
+};
+
 /**
  * Generates any Draw.io library shape or Tech Architecture Card centered cleanly at (x, y)
  */
@@ -229,6 +424,62 @@ export function createDrawioShape(
 
   const { x, y, fill = 'transparent', stroke = '#6366f1', strokeWidth = 2 } = options;
   const defaultFill = fill === 'transparent' ? '#ffffff' : fill;
+
+  const connectorSpec = CONNECTOR_ARROW_PRESETS[shapeId as ArrowShapeId];
+  if (connectorSpec) {
+    const connector = createSmartConnector({
+      x1: x + connectorSpec.dx1,
+      y1: y + connectorSpec.dy1,
+      x2: x + connectorSpec.dx2,
+      y2: y + connectorSpec.dy2,
+      stroke,
+      strokeWidth,
+      isCurved: connectorSpec.isCurved,
+      curvature: connectorSpec.curvature,
+      arrowhead: connectorSpec.arrowhead,
+      strokeDashArray: connectorSpec.strokeDashArray,
+    });
+    connector.setCoords();
+    return connector;
+  }
+
+  const blockPolyPts = BLOCK_ARROW_POLYGONS[shapeId as ArrowShapeId];
+  if (blockPolyPts) {
+    const poly = new Polygon(blockPolyPts, {
+      id: nanoid(8),
+      left: x,
+      top: y,
+      originX: 'center',
+      originY: 'center',
+      fill: defaultFill,
+      stroke,
+      strokeWidth,
+      strokeUniform: true,
+    } as any);
+    poly.setCoords();
+    return poly;
+  }
+
+  if (shapeId === 'u-turn-arrow') {
+    const uturn = new Path(
+      'M 0 100 L 0 52 A 52 52 0 0 1 104 52 L 104 68 L 122 68 L 90 104 L 58 68 L 76 68 L 76 52 A 24 24 0 0 0 28 52 L 28 100 Z',
+      {
+        id: nanoid(8),
+        left: x,
+        top: y,
+        originX: 'center',
+        originY: 'center',
+        fill: defaultFill,
+        stroke,
+        strokeWidth,
+        strokeLineJoin: 'round',
+        strokeUniform: true,
+      } as any
+    );
+    uturn.setCoords();
+    return uturn;
+  }
+
   let obj: FabricObject;
 
   switch (shapeId as BaseDrawioShapeId) {

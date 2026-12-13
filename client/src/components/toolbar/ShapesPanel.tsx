@@ -170,6 +170,106 @@ const ShapeThumbnail: React.FC<{ id: DrawioShapeId }> = ({ id }) => {
           <line x1="15" y1="28" x2="21" y2="28" stroke={s} strokeWidth="1.4" strokeLinecap="round" />
         </svg>
       );
+    case 'arrow-right':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="5" y1="18" x2="29" y2="18" stroke={s} strokeWidth="2" strokeLinecap="round" />
+          <polygon points="31,18 23,13 23,23" fill={s} />
+        </svg>
+      );
+    case 'arrow-left':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="31" y1="18" x2="7" y2="18" stroke={s} strokeWidth="2" strokeLinecap="round" />
+          <polygon points="5,18 13,13 13,23" fill={s} />
+        </svg>
+      );
+    case 'arrow-up':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="18" y1="31" x2="18" y2="7" stroke={s} strokeWidth="2" strokeLinecap="round" />
+          <polygon points="18,5 13,13 23,13" fill={s} />
+        </svg>
+      );
+    case 'arrow-down':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="18" y1="5" x2="18" y2="29" stroke={s} strokeWidth="2" strokeLinecap="round" />
+          <polygon points="18,31 13,23 23,23" fill={s} />
+        </svg>
+      );
+    case 'arrow-both':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="7" y1="18" x2="29" y2="18" stroke={s} strokeWidth="2" />
+          <polygon points="4,18 11,13.5 11,22.5" fill={s} />
+          <polygon points="32,18 25,13.5 25,22.5" fill={s} />
+        </svg>
+      );
+    case 'arrow-curved':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <path d="M 6 24 Q 18 7 29 22" fill="none" stroke={s} strokeWidth="2" strokeLinecap="round" />
+          <polygon points="31,24 23.5,21.5 28.5,16" fill={s} />
+        </svg>
+      );
+    case 'arrow-dashed':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="5" y1="18" x2="27" y2="18" stroke={s} strokeWidth="2" strokeDasharray="3.5 2.5" />
+          <polygon points="31,18 23,13 23,23" fill={s} />
+        </svg>
+      );
+    case 'arrow-double-dashed':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <line x1="8" y1="18" x2="28" y2="18" stroke={s} strokeWidth="2" strokeDasharray="3.5 2.5" />
+          <polygon points="4,18 11,13.5 11,22.5" fill={s} />
+          <polygon points="32,18 25,13.5 25,22.5" fill={s} />
+        </svg>
+      );
+    case 'block-arrow-left':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="32,13 16,13 16,7 4,18 16,29 16,23 32,23" fill={fill} stroke={s} strokeWidth="1.7" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'block-arrow-up':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="18,4 29,16 23,16 23,32 13,32 13,16 7,16" fill={fill} stroke={s} strokeWidth="1.7" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'block-arrow-down':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="13,4 23,4 23,20 29,20 18,32 7,20 13,20" fill={fill} stroke={s} strokeWidth="1.7" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'block-arrow-double':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="3,18 11,9 11,14 25,14 25,9 33,18 25,27 25,22 11,22 11,27" fill={fill} stroke={s} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'chevron-arrow':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="5,8 24,8 32,18 24,28 5,28 13,18" fill={fill} stroke={s} strokeWidth="1.7" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'bent-arrow':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <polygon points="6,30 6,11 22,11 22,6 31,14 22,22 22,17 12,17 12,30" fill={fill} stroke={s} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'u-turn-arrow':
+      return (
+        <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
+          <path d="M6 29 V17 A10 10 0 0 1 26 17 V21 H31 L24 29 L17 21 H21 V17 A5 5 0 0 0 11 17 V29 Z" fill={fill} stroke={s} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
     case 'container':
       return (
         <svg viewBox="0 0 36 36" className="shape-thumb-svg" aria-hidden="true">
@@ -227,7 +327,7 @@ export const ShapesPanel: React.FC<ShapesPanelProps> = ({ onInsertShape }) => {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search (Node, Python, React, DB)..."
+          placeholder="Search (Arrow, DB, React, Node)..."
           className="shapes-search-input"
         />
         {searchQuery && (

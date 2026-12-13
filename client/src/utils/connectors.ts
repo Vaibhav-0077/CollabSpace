@@ -453,6 +453,7 @@ export function createSmartConnector({
   isCurved = false,
   curvature = 0,
   arrowhead = 'end',
+  strokeDashArray,
 }: {
   x1: number;
   y1: number;
@@ -467,6 +468,7 @@ export function createSmartConnector({
   isCurved?: boolean;
   curvature?: number;
   arrowhead?: 'end' | 'both' | 'none';
+  strokeDashArray?: number[] | null;
 }): Line {
   const line = new Line([x1, y1, x2, y2], {
     id: nanoid(8),
@@ -479,6 +481,7 @@ export function createSmartConnector({
     isCurved,
     curvature,
     arrowhead,
+    strokeDashArray: strokeDashArray ?? undefined,
     fromId,
     toId,
     fromAnchor,
