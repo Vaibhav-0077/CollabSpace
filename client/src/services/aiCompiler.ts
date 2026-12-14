@@ -111,6 +111,43 @@ const TONE_PALETTE: Record<
 export function parsePromptToTopology(prompt: string): DiagramTopology {
   const p = prompt.toLowerCase();
 
+  if (/\b(chatgpt|llm|gpt|transformer|chatbot|rag|openai|ai)\b/.test(p)) {
+    return {
+      title: 'How ChatGPT / LLM Inference Works',
+      direction: 'LR',
+      zones: [
+        { id: 'z1', title: 'USER & INPUT PREP', layers: [0, 1], tone: 'sky' },
+        { id: 'z2', title: 'TRANSFORMER ENGINE', layers: [2, 3], tone: 'violet' },
+        { id: 'z3', title: 'SAFETY & STREAMING', layers: [4], tone: 'emerald' },
+      ],
+      nodes: [
+        { id: '1', label: 'User Prompt', sublabel: 'Web Chat UI Input', kind: 'user-profile', layer: 0, order: 0, tone: 'sky' },
+        { id: '2', label: 'Chat API Gateway', sublabel: 'Auth & Context History', kind: 'browser', layer: 0, order: 1, tone: 'indigo' },
+        { id: '3', label: 'Tokenizer', sublabel: 'BPE Subword Tokens', kind: 'rect', layer: 1, order: 0, tone: 'amber' },
+        { id: '4', label: 'Safety Moderation', sublabel: 'Input Policy Filter', kind: 'user-admin', layer: 1, order: 1, tone: 'rose' },
+        { id: '5', label: 'Token Embeddings', sublabel: 'Vectors + Pos Encoding', kind: 'hexagon', layer: 2, order: 0, tone: 'violet' },
+        { id: '6', label: 'Self-Attention', sublabel: 'Multi-Head Context', kind: 'tech-pytorch', layer: 2, order: 1, tone: 'indigo' },
+        { id: '7', label: 'Transformer Layers', sublabel: 'Feed-Forward & KV Cache', kind: 'server', layer: 3, order: 0, tone: 'violet' },
+        { id: '8', label: 'Next-Token Sampling', sublabel: 'Softmax + Temperature', kind: 'rect', layer: 3, order: 1, tone: 'amber' },
+        { id: '9', label: 'Output Guardrails', sublabel: 'RLHF & Policy Check', kind: 'user-admin', layer: 4, order: 0, tone: 'emerald' },
+        { id: '10', label: 'Streaming Response', sublabel: 'SSE Token-by-Token UI', kind: 'terminator', layer: 4, order: 1, tone: 'emerald' },
+      ],
+      edges: [
+        { from: '1', to: '2', label: 'Send Prompt' },
+        { from: '2', to: '3', label: 'Encode Text' },
+        { from: '2', to: '4', label: 'Check Safety' },
+        { from: '3', to: '5', label: 'Token IDs' },
+        { from: '4', to: '5', label: 'Allowed' },
+        { from: '5', to: '6', label: 'Vectors' },
+        { from: '6', to: '7', label: 'Deep Pass' },
+        { from: '7', to: '8', label: 'Logits' },
+        { from: '8', to: '7', label: 'Autoregressive Loop' },
+        { from: '8', to: '9', label: 'Decode Token' },
+        { from: '9', to: '10', label: 'Stream Chunk' },
+      ],
+    };
+  }
+
   if (p.includes('kanban') || p.includes('board') || p.includes('todo')) {
     return {
       title: 'Agile Sprint Board Workflow',
@@ -252,7 +289,7 @@ export async function generateDiagramFromPrompt(prompt: string): Promise<{
       };
     }
 
-    if (res.status === 503 || res.status === 502 || res.status === 504 || data?.code === 'AI_NOT_CONFIGURED') {
+    if (res.status === 503 || res.status === 504 || data?.code === 'AI_NOT_CONFIGURED') {
       return {
         topology: parsePromptToTopology(prompt),
         source: 'fallback',

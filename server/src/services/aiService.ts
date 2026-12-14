@@ -67,6 +67,24 @@ const VALID_SHAPES = new Set([
   'tech-nginx',
   'tech-postman',
   'tech-npm',
+  'tech-gemini',
+  'tech-anthropic',
+  'tech-huggingface',
+  'tech-langchain',
+  'tech-ollama',
+  'tech-auth0',
+  'tech-jwt',
+  'tech-stripe',
+  'tech-svelte',
+  'tech-nestjs',
+  'tech-flask',
+  'tech-laravel',
+  'tech-flutter',
+  'tech-terraform',
+  'tech-grafana',
+  'tech-prometheus',
+  'tech-render',
+  'tech-netlify',
 ]);
 
 const VALID_TONES = ['indigo', 'sky', 'emerald', 'amber', 'violet', 'rose', 'slate'] as const;
@@ -196,7 +214,9 @@ Design Guidelines:
      tech-tensorflow, tech-pandas, tech-sklearn, tech-jest, tech-mongodb, tech-postgresql, tech-mysql,
      tech-redis, tech-sqlite, tech-firebase, tech-supabase, tech-elastic, tech-kafka, tech-rabbitmq,
      tech-docker, tech-kubernetes, tech-gcp, tech-cloudflare, tech-vercel, tech-git, tech-github,
-     tech-linux, tech-nginx, tech-postman, tech-npm
+     tech-linux, tech-nginx, tech-postman, tech-npm, tech-gemini, tech-anthropic, tech-huggingface,
+     tech-langchain, tech-ollama, tech-auth0, tech-jwt, tech-stripe, tech-svelte, tech-nestjs,
+     tech-flask, tech-laravel, tech-flutter, tech-terraform, tech-grafana, tech-prometheus, tech-render, tech-netlify
    - General architecture & flowchart shapes:
      rect, diamond (decision/condition), terminator (start/end pill), circle, database, server, cloud, queue, browser, mobile, user-profile, user-team, user-admin, hexagon, document
 5. **Edges**: Connect components meaningfully with short labels ("HTTPS", "JWT Check", "Publish", "Cache Hit", "Persist", "Yes", "No", "Retry"). Every "from" and "to" must match a node "id".`;
@@ -211,10 +231,11 @@ const GEMINI_ATTEMPTS: GeminiAttempt[] = [
   ...(process.env.GEMINI_MODEL?.trim()
     ? [{ model: process.env.GEMINI_MODEL.trim(), disableThinking: false, timeoutMs: 14000 }]
     : []),
-  { model: 'gemini-2.5-flash', disableThinking: true, timeoutMs: 12000 },
-  { model: 'gemini-2.5-flash-lite', disableThinking: false, timeoutMs: 12000 },
+  { model: 'gemini-flash-lite-latest', disableThinking: false, timeoutMs: 12000 },
+  { model: 'gemini-3.1-flash-lite', disableThinking: false, timeoutMs: 12000 },
+  { model: 'gemini-3.1-flash-lite-preview', disableThinking: true, timeoutMs: 12000 },
+  { model: 'gemini-3.5-flash-lite', disableThinking: false, timeoutMs: 10000 },
   { model: 'gemini-3-flash-preview', disableThinking: true, timeoutMs: 12000 },
-  { model: 'gemini-2.0-flash', disableThinking: false, timeoutMs: 12000 },
 ];
 
 const RETRYABLE_HTTP_STATUSES = new Set([400, 404, 408, 429, 500, 502, 503, 504]);
