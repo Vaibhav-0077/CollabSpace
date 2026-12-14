@@ -228,8 +228,14 @@ export function syncLineSceneEndpoints(line: Line) {
  * Attaches custom rendering (curved line + arrowhead) and interactive controls to Line
  */
 export function attachArrowHead(line: Line) {
-  // Disable per-object offscreen cache canvas so wide curved/rough strokes never clip when zoomed
-  line.set({ objectCaching: false });
+  // Disable offscreen cache so wide curved/rough strokes never clip on zoom; use pixel hit-testing so deep curves don't block underlying shapes
+  const curv = (line as any).curvature || ((line as any).isCurved ? 50 : 0);
+  line.set({
+    objectCaching: false,
+    perPixelTargetFind: true,
+    hasBorders: false,
+    padding: Math.max(16, Math.abs(curv) / 2 + 12),
+  });
   syncLineSceneEndpoints(line);
 
   // Custom render: draws straight or curved quadratic bezier + directional arrowhead
@@ -314,9 +320,8 @@ export function attachArrowHead(line: Line) {
     ctx.restore();
   };
 
-  // Add interactive handles: start, mid-curve, and end
+  // Interactive connector handles only (start, mid-curve, end) — omits oversized box corner handles
   line.controls = {
-    ...line.controls,
     startHandle: new Control({
       positionHandler: (_dim, finalMatrix, fabricObject) => {
         const p = (fabricObject as any).calcLinePoints();

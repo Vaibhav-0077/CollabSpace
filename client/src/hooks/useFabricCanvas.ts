@@ -692,6 +692,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       height,
       selection: true,
       preserveObjectStacking: true,
+      targetFindTolerance: 8,
       stopContextMenu: true,
       fireRightClick: true,
       fireMiddleClick: true,
