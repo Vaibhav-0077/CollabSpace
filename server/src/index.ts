@@ -44,6 +44,7 @@ app.use(cors({
 }));
 
 app.use(express.json({ limit: '5mb' }));
+app.use(express.text({ type: 'text/plain', limit: '32kb' }));
 
 // Validation schemas
 const registerSchema = z.object({
@@ -400,8 +401,56 @@ const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
     credentials: true,
   },
   maxHttpBufferSize: 5 * 1024 * 1024, // 5 MB headroom for diagram objects & images
-  pingInterval: 10000,
-  pingTimeout: 5000,
+  pingInterval: 5000,
+  pingTimeout: 3000,
+});
+
+function emitRoomDeparture(
+  roomId: string,
+  socketId: string,
+  releasedLocks: string[],
+  presentationCleared: boolean
+) {
+  io.to(roomId).emit('user_left', { socketId });
+  for (const objectId of releasedLocks) {
+    io.to(roomId).emit('object_unlocked', { objectId });
+  }
+  if (presentationCleared) {
+    io.to(roomId).emit('presentation_updated', null);
+  }
+}
+
+function handleSocketLeave(socketId: string, expectedRoomId?: string): boolean {
+  const result = roomManager.removeUser(socketId, expectedRoomId);
+  if (!result) return false;
+
+  const targetSocket = io.sockets.sockets.get(socketId);
+  if (targetSocket) {
+    targetSocket.leave(result.roomId);
+  }
+
+  emitRoomDeparture(result.roomId, socketId, result.releasedLocks, result.presentationCleared);
+  return true;
+}
+
+// Fast tab-close / navigation beacon endpoint so closed collaborator tabs exit rooms immediately
+app.post('/api/rooms/:roomId/leave', (req: Request, res: Response) => {
+  try {
+    const rawBody = req.body;
+    const payload =
+      typeof rawBody === 'string' && rawBody.trim() ? JSON.parse(rawBody) : rawBody;
+    const socketId = typeof payload?.socketId === 'string' ? payload.socketId.trim() : '';
+    const roomIdParam = Array.isArray(req.params.roomId) ? req.params.roomId[0] : req.params.roomId;
+    if (socketId && roomIdParam) {
+      const removed = handleSocketLeave(socketId, roomIdParam);
+      if (removed) {
+        io.sockets.sockets.get(socketId)?.disconnect(true);
+      }
+    }
+  } catch {
+    // Ignore malformed unload beacons
+  }
+  res.status(204).end();
 });
 
 io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>) => {
@@ -484,13 +533,12 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
       });
     }
 
-    io.to(result.roomId).emit('user_left', { socketId: result.targetSocketId });
-    for (const objectId of result.releasedLocks) {
-      io.to(result.roomId).emit('object_unlocked', { objectId });
-    }
-    if (result.presentationCleared) {
-      io.to(result.roomId).emit('presentation_updated', null);
-    }
+    emitRoomDeparture(
+      result.roomId,
+      result.targetSocketId,
+      result.releasedLocks,
+      result.presentationCleared
+    );
   });
 
   // Rename Board Title (persists to MongoDB + syncs across live collaborators)
@@ -650,18 +698,14 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     }
   });
 
+  // Explicit room departure (switching projects, closing tab, or navigating away)
+  socket.on('leave_room', () => {
+    handleSocketLeave(socket.id);
+  });
+
   // Disconnection cleanup
   socket.on('disconnect', () => {
-    const result = roomManager.removeUser(socket.id);
-    if (result) {
-      socket.to(result.roomId).emit('user_left', { socketId: socket.id });
-      for (const objectId of result.releasedLocks) {
-        socket.to(result.roomId).emit('object_unlocked', { objectId });
-      }
-      if (result.presentationCleared) {
-        io.to(result.roomId).emit('presentation_updated', null);
-      }
-    }
+    handleSocketLeave(socket.id);
   });
 });
 

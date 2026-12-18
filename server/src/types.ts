@@ -92,6 +92,7 @@ export interface ClientToServerEvents {
   authenticate: (data: { authToken: string; nickname?: string }) => void;
   set_collaborator_permission: (data: { targetSocketId: string; canEdit: boolean }) => void;
   remove_collaborator: (data: { targetSocketId: string }) => void;
+  leave_room: () => void;
   board_rename: (data: { title: string }) => void;
   cursor_move: (data: { x: number; y: number }) => void;
   laser_pointer: (data: { x: number; y: number; color: string }) => void;

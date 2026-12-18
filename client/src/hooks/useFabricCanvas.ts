@@ -408,6 +408,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     userColor,
     authToken,
     authUser,
+    authRoute,
     isEditLocked,
     isPresenting,
     setIsMeetingLimitModalOpen,
@@ -663,7 +664,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     isUndoRedoActionRef.current = false;
   }, [blockIfLocked, applyHistoryState]);
 
-  // Connect Socket.IO on mount / board change / auth account switch
+  // Connect Socket.IO on mount / board change / auth account switch,
+  // and immediately leave the room on tab close, project close, or navigation away from /b/:id
   useEffect(() => {
     isRoomHydratedRef.current = false;
     if (prevBoardIdRef.current !== boardId) {
@@ -691,12 +693,42 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       setSelectedObject(null);
     }
 
+    if (authRoute !== 'board') {
+      socketService.disconnect();
+      return;
+    }
+
     socketService.connect(boardId, nicknameRef.current, userColorRef.current, authTokenRef.current);
 
+    let didUnloadLeave = false;
+    const handleUnloadLeave = () => {
+      if (didUnloadLeave) return;
+      didUnloadLeave = true;
+      socketService.leaveActiveRoomImmediately(true);
+    };
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !socketService.isConnectedTo(boardId)) {
+        didUnloadLeave = false;
+        socketService.connect(
+          boardId,
+          nicknameRef.current,
+          userColorRef.current,
+          authTokenRef.current
+        );
+      }
+    };
+
+    window.addEventListener('pagehide', handleUnloadLeave);
+    window.addEventListener('beforeunload', handleUnloadLeave);
+    window.addEventListener('pageshow', handlePageShow);
+
     return () => {
+      window.removeEventListener('pagehide', handleUnloadLeave);
+      window.removeEventListener('beforeunload', handleUnloadLeave);
+      window.removeEventListener('pageshow', handlePageShow);
       socketService.disconnect();
     };
-  }, [boardId, authScope, setUndoRedoState, setHasObjects, setSelectedObject, setZoom]);
+  }, [boardId, authScope, authRoute, setUndoRedoState, setHasObjects, setSelectedObject, setZoom]);
 
   // Initialize Canvas
   useEffect(() => {

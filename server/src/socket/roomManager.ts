@@ -507,12 +507,21 @@ class RoomManager {
   }
 
   public removeUser(
-    socketId: string
+    socketId: string,
+    expectedRoomId?: string
   ): { roomId: string; releasedLocks: string[]; presentationCleared: boolean } | null {
-    this.socketSessions.delete(socketId);
     const roomId = this.socketToRoom.get(socketId);
-    if (!roomId) return null;
+    if (!roomId) {
+      if (!expectedRoomId) {
+        this.socketSessions.delete(socketId);
+      }
+      return null;
+    }
+    if (expectedRoomId && roomId !== expectedRoomId) {
+      return null;
+    }
 
+    this.socketSessions.delete(socketId);
     this.socketToRoom.delete(socketId);
     const room = this.rooms.get(roomId);
     if (!room) return null;

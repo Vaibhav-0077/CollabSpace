@@ -9,6 +9,8 @@ import {
 
 class SocketService {
   private socket: Socket | null = null;
+  private activeRoomId: string | null = null;
+  private lastSocketId: string | null = null;
   private backendUrl = (import.meta as any).env?.VITE_SERVER_URL 
     ? (import.meta as any).env.VITE_SERVER_URL 
     : ((import.meta as any).env?.PROD ? window.location.origin : 'http://localhost:3001');
@@ -54,12 +56,15 @@ class SocketService {
       reconnectionDelay: 1000,
     });
     this.socket = socket;
+    this.activeRoomId = roomId;
+    this.lastSocketId = null;
 
     const isStale = () => this.socket !== socket;
 
     socket.on('connect', () => {
       if (isStale()) return;
       console.log('⚡ Connected to CollabSpace Socket Server:', socket.id);
+      this.lastSocketId = socket.id || null;
       const store = useCanvasStore.getState();
       store.setIsConnected(true);
       store.setMySocketId(socket.id || null);
@@ -353,11 +358,46 @@ class SocketService {
     this.socket?.emit('presentation_update', data);
   }
 
+  public isConnectedTo(roomId: string): boolean {
+    return Boolean(this.socket?.connected && this.activeRoomId === roomId);
+  }
+
+  public leaveActiveRoomImmediately(useBeacon = false) {
+    const roomId = this.activeRoomId;
+    const socket = this.socket;
+    const socketId = socket?.id || this.lastSocketId;
+
+    if (
+      useBeacon &&
+      roomId &&
+      socketId &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.sendBeacon === 'function'
+    ) {
+      try {
+        const leaveUrl = `${this.backendUrl}/api/rooms/${encodeURIComponent(roomId)}/leave`;
+        const payload = new Blob([JSON.stringify({ socketId })], {
+          type: 'text/plain;charset=UTF-8',
+        });
+        navigator.sendBeacon(leaveUrl, payload);
+      } catch {
+        // Ignore beacon send errors on unload
+      }
+    }
+
+    this.disconnect();
+  }
+
   public disconnect() {
+    this.activeRoomId = null;
+    this.lastSocketId = null;
     if (this.socket) {
       const stale = this.socket;
       this.socket = null;
       stale.removeAllListeners();
+      if (stale.connected) {
+        stale.emit('leave_room');
+      }
       stale.disconnect();
     }
     this.resetTransientRoomState();
