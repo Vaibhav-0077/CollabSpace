@@ -1022,7 +1022,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             currentObj.set({ left, top, width: w, height: h, dirty: true });
           } else if (tool === 'circle') {
             const radius = Math.max(w, h) / 2;
-            currentObj.set({ left, top, radius, dirty: true });
+            const circleLeft = point.x < start.x ? start.x - radius * 2 : start.x;
+            const circleTop = point.y < start.y ? start.y - radius * 2 : start.y;
+            currentObj.set({ left: circleLeft, top: circleTop, radius, dirty: true });
           } else if (tool === 'diamond') {
             const pts = [
               { x: w / 2, y: 0 },

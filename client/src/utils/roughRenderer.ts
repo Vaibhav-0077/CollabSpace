@@ -134,17 +134,19 @@ export function renderRoughCircle(ctx: CanvasRenderingContext2D, circle: Circle)
   const cacheKey = `${radius}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
   let drawable = (circle as any)._roughDrawable;
   if (!drawable || (circle as any)._roughCacheKey !== cacheKey) {
+    const curveFitting = Math.max(0.95, 1 - 3 / Math.max(60, radius));
     drawable = generator.circle(0, 0, diameter, {
       seed,
-      roughness: 1.5,
-      bowing: 1.2,
+      roughness: 1.4,
+      bowing: 1.1,
+      curveFitting,
       stroke,
       strokeWidth,
       strokeLineDash: strokeDash,
       fill: hasFill ? fill : undefined,
       fillStyle: 'hachure',
       fillWeight: Math.max(1, strokeWidth * 0.7),
-      hachureGap: Math.max(4, Math.min(10, diameter / 14)),
+      hachureGap: Math.max(5, Math.min(14, diameter / 20)),
       hachureAngle: 65,
     });
     (circle as any)._roughDrawable = drawable;
@@ -249,17 +251,19 @@ export function renderRoughEllipse(ctx: CanvasRenderingContext2D, ellipse: Ellip
   const cacheKey = `${rx}_${ry}_${stroke}_${strokeWidth}_${fill}_${seed}_${strokeDash ? strokeDash.join(',') : ''}`;
   let drawable = (ellipse as any)._roughDrawable;
   if (!drawable || (ellipse as any)._roughCacheKey !== cacheKey) {
+    const curveFitting = Math.max(0.95, 1 - 3 / Math.max(60, Math.max(rx, ry)));
     drawable = generator.ellipse(0, 0, rx * 2, ry * 2, {
       seed,
       roughness: 1.4,
-      bowing: 1.2,
+      bowing: 1.1,
+      curveFitting,
       stroke,
       strokeWidth,
       strokeLineDash: strokeDash,
       fill: hasFill ? fill : undefined,
       fillStyle: 'hachure',
       fillWeight: Math.max(1, strokeWidth * 0.7),
-      hachureGap: 6,
+      hachureGap: Math.max(5, Math.min(14, Math.min(rx, ry) / 10)),
       hachureAngle: 65,
     });
     (ellipse as any)._roughDrawable = drawable;
@@ -436,9 +440,33 @@ export function renderRoughConnector(ctx: CanvasRenderingContext2D, line: Line) 
  * when roughMode is enabled or when isRough is set on the object
  */
 let isPatched = false;
+function disableOffscreenCacheForRough(Proto: any, isRoughFn: (obj: any) => boolean) {
+  const origShouldCache = Proto.prototype.shouldCache;
+  Proto.prototype.shouldCache = function (...args: any[]) {
+    if (isRoughFn(this)) {
+      (this as any).ownCaching = false;
+      return false;
+    }
+    return origShouldCache.apply(this, args);
+  };
+}
+
 export function initRoughPatch() {
   if (isPatched) return;
   isPatched = true;
+
+  const isBasicRough = (obj: any) =>
+    !obj.isFrame && !obj.preserveFill && Boolean(obj.isRough ?? useCanvasStore.getState().roughMode);
+  const isPathRough = (obj: any) =>
+    !(obj.preserveFill && !obj.isDiagramPath) &&
+    Boolean(obj.isRough ?? (Boolean(obj.isDiagramPath) && useCanvasStore.getState().roughMode));
+
+  disableOffscreenCacheForRough(Rect, isBasicRough);
+  disableOffscreenCacheForRough(Circle, isBasicRough);
+  disableOffscreenCacheForRough(Polygon, isBasicRough);
+  disableOffscreenCacheForRough(Triangle, isBasicRough);
+  disableOffscreenCacheForRough(Ellipse, isBasicRough);
+  disableOffscreenCacheForRough(FabricPath, isPathRough);
 
   const origRectRender = Rect.prototype._render;
   Rect.prototype._render = function (ctx: CanvasRenderingContext2D) {
