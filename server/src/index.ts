@@ -446,12 +446,13 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
   });
 
   // Authenticate existing live socket (unlocks timer; host claim only if host)
-  socket.on('authenticate', ({ authToken, nickname }) => {
-    const authRes = roomManager.authenticateSocket(socket.id, authToken, nickname);
+  socket.on('authenticate', async ({ authToken, nickname }) => {
+    const authRes = await roomManager.authenticateSocket(socket.id, authToken, nickname);
     if (authRes.ok && authRes.roomId && authRes.canEdit !== undefined) {
       io.to(authRes.roomId).emit('collaborator_permission_updated', {
         socketId: socket.id,
         canEdit: authRes.canEdit,
+        isHost: authRes.isHost,
       });
     }
   });

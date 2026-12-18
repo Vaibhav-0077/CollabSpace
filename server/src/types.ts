@@ -115,7 +115,7 @@ export interface ServerToClientEvents {
     canEdit: boolean;
     isHost: boolean;
   }) => void;
-  collaborator_permission_updated: (data: { socketId: string; canEdit: boolean }) => void;
+  collaborator_permission_updated: (data: { socketId: string; canEdit: boolean; isHost?: boolean }) => void;
   board_renamed: (data: { title: string }) => void;
   user_joined: (user: UserPresence) => void;
   user_left: (data: { socketId: string }) => void;

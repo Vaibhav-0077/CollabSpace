@@ -9,7 +9,7 @@ import {
   WorkspaceSummary,
   AdminBoardSummary,
 } from '../types.js';
-import { authService, verifyAuthToken } from '../auth/authService.js';
+import { authService } from '../auth/authService.js';
 import { isDatabaseConnected } from '../db/connection.js';
 import { BoardModel, BoardObjectModel, BoardMessageModel } from '../db/models.js';
 
@@ -64,10 +64,18 @@ class RoomManager {
     return room;
   }
 
-  public async loadOrCreateRoom(roomId: string, ownerId: string | null = null): Promise<RoomState> {
+  public async loadOrCreateRoom(
+    roomId: string,
+    ownerId: string | null = null,
+    clientId?: string
+  ): Promise<RoomState> {
     const cached = this.rooms.get(roomId);
     if (cached) {
-      if (!cached.ownerId && ownerId) {
+      const canClaimCachedOwner =
+        !cached.ownerId &&
+        Boolean(ownerId) &&
+        (!cached.hostClientId || Boolean(clientId && cached.hostClientId === clientId));
+      if (canClaimCachedOwner && ownerId) {
         cached.ownerId = ownerId;
         void this.persistBoardMeta(cached, ownerId);
       }
@@ -111,10 +119,15 @@ class RoomManager {
               timestamp: doc.timestamp,
             }));
 
+            const canClaimLoadedOwner =
+              !boardDoc?.ownerId &&
+              Boolean(ownerId) &&
+              (!boardDoc?.hostClientId || Boolean(clientId && boardDoc.hostClientId === clientId));
+
             const hydrated: RoomState = {
               roomId,
               title: boardDoc?.title || DEFAULT_BOARD_TITLE,
-              ownerId: boardDoc?.ownerId ?? ownerId,
+              ownerId: boardDoc?.ownerId ?? (canClaimLoadedOwner ? ownerId : null),
               hostClientId: boardDoc?.hostClientId ?? null,
               allowedEditors: Array.isArray(boardDoc?.allowedEditors) ? boardDoc.allowedEditors : [],
               users: {},
@@ -127,10 +140,10 @@ class RoomManager {
 
             this.rooms.set(roomId, hydrated);
 
-            // Claim orphan board if first owner logs in
-            if (boardDoc && !boardDoc.ownerId && ownerId) {
+            // Claim orphan board ONLY if no other guest browser already owns hostClientId
+            if (canClaimLoadedOwner && ownerId) {
               void this.persistBoardMeta(hydrated, ownerId);
-            } else if (ownerId) {
+            } else if (ownerId && boardDoc?.ownerId === ownerId) {
               void BoardModel.updateOne(
                 { boardId: roomId },
                 { $addToSet: { collaboratorIds: ownerId } }
@@ -255,7 +268,7 @@ class RoomManager {
     const verified = verifiedUser
       ? { userId: verifiedUser.id, email: verifiedUser.email, name: verifiedUser.name }
       : null;
-    const room = await this.loadOrCreateRoom(roomId, verified?.userId ?? null);
+    const room = await this.loadOrCreateRoom(roomId, verified?.userId ?? null, clientId);
 
     const validStart =
       typeof guestStartedAt === 'number' && guestStartedAt > 0 && guestStartedAt <= Date.now()
@@ -309,13 +322,14 @@ class RoomManager {
     return { room, user, isHost, canEdit };
   }
 
-  public authenticateSocket(
+  public async authenticateSocket(
     socketId: string,
     authToken: string,
     nickname?: string
-  ): { ok: boolean; roomId?: string; isHost?: boolean; canEdit?: boolean } {
-    const verified = verifyAuthToken(authToken);
-    if (!verified) return { ok: false };
+  ): Promise<{ ok: boolean; roomId?: string; isHost?: boolean; canEdit?: boolean }> {
+    const verifiedUser = await authService.getUserFromToken(authToken);
+    if (!verifiedUser) return { ok: false };
+    const verified = { userId: verifiedUser.id, email: verifiedUser.email, name: verifiedUser.name };
 
     const session = this.socketSessions.get(socketId);
     if (session) {
