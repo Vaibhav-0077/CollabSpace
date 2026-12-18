@@ -22,7 +22,8 @@ import {
   ExternalLink,
   Grid,
   FolderOpen,
-  Presentation
+  Presentation,
+  Trash2
 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { socketService } from '../../services/socketService';
@@ -400,31 +401,55 @@ export const TopBar: React.FC<TopBarProps> = ({
                         </span>
                       </button>
 
-                      {isRoomHost ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            socketService.emitSetCollaboratorPermission(
-                              collab.socketId,
-                              !collab.canEdit
-                            )
-                          }
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '9999px',
-                            border: '1px solid var(--border-medium)',
-                            background: collab.canEdit
-                              ? 'rgba(16, 185, 129, 0.16)'
-                              : 'rgba(245, 158, 11, 0.14)',
-                            color: collab.canEdit ? '#10b981' : '#d97706',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {collab.canEdit ? 'Can Edit' : 'View Only'}
-                        </button>
+                      {isRoomHost && !collab.isHost ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              socketService.emitSetCollaboratorPermission(
+                                collab.socketId,
+                                !collab.canEdit
+                              )
+                            }
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '3px 8px',
+                              borderRadius: '9999px',
+                              border: '1px solid var(--border-medium)',
+                              background: collab.canEdit
+                                ? 'rgba(16, 185, 129, 0.16)'
+                                : 'rgba(245, 158, 11, 0.14)',
+                              color: collab.canEdit ? '#10b981' : '#d97706',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {collab.canEdit ? 'Can Edit' : 'View Only'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => socketService.emitRemoveCollaborator(collab.socketId)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '50%',
+                              border: '1px solid rgba(239, 68, 68, 0.32)',
+                              background: 'rgba(239, 68, 68, 0.1)',
+                              color: '#ef4444',
+                              cursor: 'pointer',
+                              flexShrink: 0,
+                            }}
+                            title={`Remove ${collab.nickname} from board`}
+                            aria-label={`Remove ${collab.nickname}`}
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
                       ) : (
                         <span
                           style={{

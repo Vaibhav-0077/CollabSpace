@@ -91,6 +91,7 @@ export interface ClientToServerEvents {
   }) => void;
   authenticate: (data: { authToken: string; nickname?: string }) => void;
   set_collaborator_permission: (data: { targetSocketId: string; canEdit: boolean }) => void;
+  remove_collaborator: (data: { targetSocketId: string }) => void;
   board_rename: (data: { title: string }) => void;
   cursor_move: (data: { x: number; y: number }) => void;
   laser_pointer: (data: { x: number; y: number; color: string }) => void;
@@ -134,4 +135,5 @@ export interface ServerToClientEvents {
   message_deleted: (data: { id: string }) => void;
   presentation_updated: (presentation: ActivePresentation | null) => void;
   session_expired: (data: { message: string }) => void;
+  removed_from_room: (data: { roomId: string; message: string }) => void;
 }

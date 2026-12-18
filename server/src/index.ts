@@ -470,6 +470,29 @@ io.on('connection', (socket: Socket<ClientToServerEvents, ServerToClientEvents>)
     }
   });
 
+  // Host deletes / removes an invited collaborator from the live room & revokes saved access
+  socket.on('remove_collaborator', ({ targetSocketId }) => {
+    const result = roomManager.removeCollaboratorByHost(socket.id, targetSocketId);
+    if (!result) return;
+
+    const targetSocket = io.sockets.sockets.get(result.targetSocketId);
+    if (targetSocket) {
+      targetSocket.leave(result.roomId);
+      targetSocket.emit('removed_from_room', {
+        roomId: result.roomId,
+        message: 'You were removed from this board by the host.',
+      });
+    }
+
+    io.to(result.roomId).emit('user_left', { socketId: result.targetSocketId });
+    for (const objectId of result.releasedLocks) {
+      io.to(result.roomId).emit('object_unlocked', { objectId });
+    }
+    if (result.presentationCleared) {
+      io.to(result.roomId).emit('presentation_updated', null);
+    }
+  });
+
   // Rename Board Title (persists to MongoDB + syncs across live collaborators)
   socket.on('board_rename', ({ title }) => {
     if (!guardEditPermission()) return;

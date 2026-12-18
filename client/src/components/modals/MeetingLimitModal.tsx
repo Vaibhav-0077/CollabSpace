@@ -1,5 +1,5 @@
 import React from 'react';
-import { Lock, Clock, LogIn, UserPlus, Eye, Plus, FolderOpen } from 'lucide-react';
+import { Lock, Clock, LogIn, UserPlus, Eye, Plus, FolderOpen, X } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 
 export const MeetingLimitBanner: React.FC = () => {
@@ -7,9 +7,31 @@ export const MeetingLimitBanner: React.FC = () => {
   const canEditBoard = useCanvasStore((s) => s.canEditBoard);
   const isTimerLocked = useCanvasStore((s) => s.isTimerLocked);
   const authUser = useCanvasStore((s) => s.authUser);
+  const roomNotice = useCanvasStore((s) => s.roomNotice);
   const navigateTo = useCanvasStore((s) => s.navigateTo);
   const createOwnBoard = useCanvasStore((s) => s.createOwnBoard);
   const setIsWorkspacesModalOpen = useCanvasStore((s) => s.setIsWorkspacesModalOpen);
+  const setRoomNotice = useCanvasStore((s) => s.setRoomNotice);
+
+  if (roomNotice) {
+    return (
+      <div className="meeting-lock-banner glass-panel" role="status">
+        <div className="meeting-lock-banner-text">
+          <Lock size={14} style={{ color: '#f59e0b', flexShrink: 0 }} />
+          <span>{roomNotice}</span>
+        </div>
+        <button
+          type="button"
+          className="meeting-lock-login-btn"
+          onClick={() => setRoomNotice(null)}
+          aria-label="Dismiss notice"
+        >
+          <X size={13} />
+          <span>Dismiss</span>
+        </button>
+      </div>
+    );
+  }
 
   if (!isEditLocked) return null;
 

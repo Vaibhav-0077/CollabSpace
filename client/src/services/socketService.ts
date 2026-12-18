@@ -265,6 +265,20 @@ class SocketService {
         state.setFollowingSocketId(null);
       }
     });
+
+    // Host deleted/removed this collaborator from the room
+    socket.on('removed_from_room', ({ roomId: kickedRoomId, message }: { roomId: string; message: string }) => {
+      if (isStale()) return;
+      const store = useCanvasStore.getState();
+      this.disconnect();
+      try {
+        localStorage.removeItem(`collabspace_board_${kickedRoomId}`);
+      } catch {
+        // Ignore storage errors
+      }
+      store.createOwnBoard();
+      store.setRoomNotice(message || 'You were removed from this board by the host.');
+    });
   }
 
   public authenticate(authToken: string, nickname?: string) {
@@ -273,6 +287,10 @@ class SocketService {
 
   public emitSetCollaboratorPermission(targetSocketId: string, canEdit: boolean) {
     this.socket?.emit('set_collaborator_permission', { targetSocketId, canEdit });
+  }
+
+  public emitRemoveCollaborator(targetSocketId: string) {
+    this.socket?.emit('remove_collaborator', { targetSocketId });
   }
 
   public emitBoardRename(title: string) {

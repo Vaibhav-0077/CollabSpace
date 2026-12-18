@@ -427,6 +427,70 @@ class RoomManager {
     return { roomId, socketId: targetSocketId, canEdit: allowEdit, releasedLocks };
   }
 
+  public removeCollaboratorByHost(
+    hostSocketId: string,
+    targetSocketId: string
+  ): {
+    roomId: string;
+    targetSocketId: string;
+    releasedLocks: string[];
+    presentationCleared: boolean;
+  } | null {
+    const roomId = this.socketToRoom.get(hostSocketId);
+    if (!roomId || !targetSocketId || targetSocketId === hostSocketId) return null;
+    const room = this.rooms.get(roomId);
+    if (!room) return null;
+
+    const hostUser = room.users[hostSocketId];
+    if (!hostUser?.isHost) return null;
+
+    const targetUser = room.users[targetSocketId];
+    if (!targetUser || targetUser.isHost) return null;
+
+    const targetSession = this.socketSessions.get(targetSocketId);
+    const revokeKeys = [targetSession?.userId, targetSession?.clientId].filter(Boolean) as string[];
+    if (revokeKeys.length > 0 && Array.isArray(room.allowedEditors)) {
+      const revokeSet = new Set(revokeKeys);
+      room.allowedEditors = room.allowedEditors.filter((k) => !revokeSet.has(k));
+    }
+
+    delete room.users[targetSocketId];
+    this.socketToRoom.delete(targetSocketId);
+    this.socketSessions.delete(targetSocketId);
+
+    const releasedLocks: string[] = [];
+    for (const [objId, lock] of Object.entries(room.locks)) {
+      if (lock.socketId === targetSocketId) {
+        delete room.locks[objId];
+        releasedLocks.push(objId);
+      }
+    }
+
+    let presentationCleared = false;
+    if (room.activePresentation?.presenterSocketId === targetSocketId) {
+      room.activePresentation = null;
+      presentationCleared = true;
+    }
+
+    if (isDatabaseConnected()) {
+      const pullFilter = targetSession?.userId
+        ? { $pull: { collaboratorIds: targetSession.userId } }
+        : {};
+      void BoardModel.updateOne(
+        { boardId: roomId },
+        {
+          $set: {
+            allowedEditors: room.allowedEditors ?? [],
+            updatedAt: Date.now(),
+          },
+          ...pullFilter,
+        }
+      ).catch(() => {});
+    }
+
+    return { roomId, targetSocketId, releasedLocks, presentationCleared };
+  }
+
   public canSocketEdit(socketId: string): boolean {
     const session = this.socketSessions.get(socketId);
     const roomId = this.socketToRoom.get(socketId);

@@ -129,6 +129,7 @@ interface CanvasStoreState {
   isRoomHost: boolean;
   isEditLocked: boolean;
   isMeetingLimitModalOpen: boolean;
+  roomNotice: string | null;
 
   // Real-Time Multiplayer State
   isConnected: boolean;
@@ -182,6 +183,7 @@ interface CanvasStoreState {
   updateAuthUser: (user: AuthUser) => void;
   logout: () => void;
   setIsMeetingLimitModalOpen: (open: boolean) => void;
+  setRoomNotice: (notice: string | null) => void;
   tickMeetingTimer: () => void;
   forceExpireMeetingTimer: () => void;
 
@@ -320,6 +322,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     isRoomHost: true,
     isEditLocked: initialLocked,
     isMeetingLimitModalOpen: initialLocked && initialRoute === 'board',
+    roomNotice: null,
 
     // Real-time state
     isConnected: false,
@@ -391,6 +394,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         isRoomHost: true,
         isEditLocked: get().isTimerLocked,
         isWorkspacesModalOpen: false,
+        roomNotice: null,
       });
     },
     createOwnBoard: () => {
@@ -568,6 +572,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       });
     },
     setIsMeetingLimitModalOpen: (isMeetingLimitModalOpen) => set({ isMeetingLimitModalOpen }),
+    setRoomNotice: (roomNotice) => set({ roomNotice }),
     tickMeetingTimer: () => {
       const state = get();
       if (state.authUser) {

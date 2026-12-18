@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Users, Shield, Eye, Pencil } from 'lucide-react';
+import { X, Copy, Check, Users, Shield, Eye, Pencil, Trash2 } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 import { socketService } from '../../services/socketService';
 
@@ -216,40 +216,64 @@ export const ShareModal: React.FC = () => {
                     </span>
                   </div>
 
-                  {isRoomHost ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        socketService.emitSetCollaboratorPermission(
-                          collab.socketId,
-                          !collab.canEdit
-                        )
-                      }
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        padding: '4px 10px',
-                        borderRadius: '9999px',
-                        border: '1px solid var(--border-medium)',
-                        background: collab.canEdit
-                          ? 'rgba(16, 185, 129, 0.14)'
-                          : 'rgba(245, 158, 11, 0.12)',
-                        color: collab.canEdit ? '#10b981' : '#d97706',
-                        cursor: 'pointer',
-                        flexShrink: 0,
-                      }}
-                      title={
-                        collab.canEdit
-                          ? 'Click to restrict back to View-Only'
-                          : 'Click to allow this collaborator to edit'
-                      }
-                    >
-                      {collab.canEdit ? <Pencil size={11} /> : <Eye size={11} />}
-                      <span>{collab.canEdit ? 'Can Edit' : 'View Only — Allow Edit'}</span>
-                    </button>
+                  {isRoomHost && !collab.isHost ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          socketService.emitSetCollaboratorPermission(
+                            collab.socketId,
+                            !collab.canEdit
+                          )
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          padding: '4px 10px',
+                          borderRadius: '9999px',
+                          border: '1px solid var(--border-medium)',
+                          background: collab.canEdit
+                            ? 'rgba(16, 185, 129, 0.14)'
+                            : 'rgba(245, 158, 11, 0.12)',
+                          color: collab.canEdit ? '#10b981' : '#d97706',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                        title={
+                          collab.canEdit
+                            ? 'Click to restrict back to View-Only'
+                            : 'Click to allow this collaborator to edit'
+                        }
+                      >
+                        {collab.canEdit ? <Pencil size={11} /> : <Eye size={11} />}
+                        <span>{collab.canEdit ? 'Can Edit' : 'View Only — Allow Edit'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => socketService.emitRemoveCollaborator(collab.socketId)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '50%',
+                          border: '1px solid rgba(239, 68, 68, 0.35)',
+                          background: 'rgba(239, 68, 68, 0.1)',
+                          color: '#ef4444',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                        }}
+                        title={`Remove ${collab.nickname} from board`}
+                        aria-label={`Remove ${collab.nickname}`}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   ) : (
                     <span
                       style={{
