@@ -547,7 +547,13 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const saveHistory = useCallback(() => {
     if (!canvasRef.current || isUndoRedoActionRef.current || isRemoteMutationRef.current) return;
     try {
-      const json = JSON.stringify((canvasRef.current as any).toObject(CUSTOM_SERIALIZE_PROPS));
+      const rawObj = (canvasRef.current as any).toObject(CUSTOM_SERIALIZE_PROPS);
+      if (Array.isArray(rawObj.objects)) {
+        rawObj.objects = rawObj.objects.filter(
+          (o: any) => !o?.isAnchorPoint && !o?.isGuideline && !o?._isDrawingPreview
+        );
+      }
+      const json = JSON.stringify(rawObj);
       if (historyIndexRef.current < historyRef.current.length - 1) {
         historyRef.current = historyRef.current.slice(0, historyIndexRef.current + 1);
       }
@@ -559,7 +565,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         historyIndexRef.current < historyRef.current.length - 1
       );
 
-      const objectsCount = canvasRef.current.getObjects().length;
+      const objectsCount = Array.isArray(rawObj.objects) ? rawObj.objects.length : 0;
       setHasObjects(objectsCount > 0);
 
       // Auto-save board state to browser LocalStorage only after room hydration completes
@@ -848,6 +854,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       // Excalidraw Shape Drawing: Click on screen & swipe/drag to create
       if (['rectangle', 'circle', 'diamond', 'sticky', 'arrow', 'frame'].includes(currentTool)) {
+        canvas.discardActiveObject();
+        setSelectedObject(null);
         isDrawingShapeRef.current = true;
         shapeStartPointRef.current = { x: point.x, y: point.y };
 
@@ -954,7 +962,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             evented: false,
           } as any);
         } else if (currentTool === 'arrow') {
-          const nearStart = findNearestAnchor(point.x, point.y, canvas);
+          const zoomVal = Math.max(0.25, canvas.getZoom() || 1);
+          const nearStart = findNearestAnchor(point.x, point.y, canvas, undefined, Math.max(30, 32 / zoomVal));
           let startX = point.x;
           let startY = point.y;
           let fromId: string | undefined;
@@ -964,6 +973,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             startY = nearStart.anchor.y;
             fromId = nearStart.shapeId;
             fromAnchor = nearStart.anchor.type;
+            shapeStartPointRef.current = { x: startX, y: startY };
           }
           shape = createSmartConnector({
             x1: startX,
@@ -1037,7 +1047,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
             (currentObj as any)._roughDrawable = null;
             (currentObj as any)._roughCacheKey = null;
           } else if (tool === 'arrow') {
-            const near = findNearestAnchor(point.x, point.y, canvas, (currentObj as any).fromId);
+            const zoomVal = Math.max(0.25, canvas.getZoom() || 1);
+            const snapDist = Math.max(30, 32 / zoomVal);
+            const near = findNearestAnchor(point.x, point.y, canvas, (currentObj as any).fromId, snapDist);
             if (near) {
               const targetShape = canvas.getObjects().find((o: any) => o.id === near.shapeId);
               if (targetShape) showShapeAnchorPoints(targetShape, canvas, near.anchor.type);
@@ -1048,7 +1060,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
               (currentObj as Line).set({ x1: start.x, y1: start.y, x2: point.x, y2: point.y });
               (currentObj as any).toId = undefined;
               (currentObj as any).toAnchor = undefined;
-              const hovered = findHoveredShape(point.x, point.y, canvas, (currentObj as any).fromId);
+              const hovered = findHoveredShape(point.x, point.y, canvas, (currentObj as any).fromId, Math.max(24, 26 / zoomVal));
               if (hovered) {
                 showShapeAnchorPoints(hovered, canvas);
               } else {
@@ -1066,6 +1078,39 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       const currentPoint = canvas.getScenePoint ? canvas.getScenePoint(opt.e) : (canvas as any).getPointer(opt.e);
       if (currentPoint) {
         lastMouseScenePointRef.current = { x: currentPoint.x, y: currentPoint.y };
+      }
+
+      // Show hovered box highlight + 4 connection anchor dots when Arrow tool hovers over any shape
+      if (
+        activeToolRef.current === 'arrow' &&
+        !isDrawingShapeRef.current &&
+        !isPanningRef.current &&
+        !isEditLockedRef.current &&
+        !isPresentingRef.current &&
+        currentPoint
+      ) {
+        const zoomVal = Math.max(0.25, canvas.getZoom() || 1);
+        const snapDist = Math.max(30, 32 / zoomVal);
+        const near = findNearestAnchor(currentPoint.x, currentPoint.y, canvas, undefined, snapDist);
+        if (near) {
+          const targetShape = canvas.getObjects().find((o: any) => o.id === near.shapeId);
+          if (targetShape) {
+            showShapeAnchorPoints(targetShape, canvas, near.anchor.type);
+          }
+        } else {
+          const hovered = findHoveredShape(
+            currentPoint.x,
+            currentPoint.y,
+            canvas,
+            undefined,
+            Math.max(20, 22 / zoomVal)
+          );
+          if (hovered) {
+            showShapeAnchorPoints(hovered, canvas);
+          } else {
+            clearAnchorPoints(canvas);
+          }
+        }
       }
 
       // Throttled Real-Time Cursor streaming (world coordinates)
@@ -1682,10 +1727,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
           prepareHydratedObject(enlivened);
-          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current !== 'select') {
             (enlivened as FabricObject).set({
               selectable: false,
-              evented: !(isEditLockedRef.current || isPresentingRef.current),
+              evented: false,
             });
           }
           withRemoteMutation(() => {
@@ -1714,10 +1759,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
         const [enlivened] = await util.enlivenObjects([objData]);
         if (enlivened) {
           prepareHydratedObject(enlivened);
-          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current !== 'select') {
             (enlivened as FabricObject).set({
               selectable: false,
-              evented: !(isEditLockedRef.current || isPresentingRef.current),
+              evented: false,
             });
           }
           withRemoteMutation(() => {
@@ -1746,10 +1791,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
           (existing as any)._roughDrawables = null;
           (existing as any)._roughCacheKey = null;
           existing.set('dirty', true);
-          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+          if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current !== 'select') {
             existing.set({
               selectable: false,
-              evented: !(isEditLockedRef.current || isPresentingRef.current),
+              evented: false,
             });
           }
           if ((existing as any).isFrame) {
@@ -1780,10 +1825,10 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       const [enlivened] = await util.enlivenObjects([objData]);
       if (enlivened) {
         prepareHydratedObject(enlivened);
-        if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current === 'eraser') {
+        if (isEditLockedRef.current || isPresentingRef.current || activeToolRef.current !== 'select') {
           (enlivened as FabricObject).set({
             selectable: false,
-            evented: !(isEditLockedRef.current || isPresentingRef.current),
+            evented: false,
           });
         }
         withRemoteMutation(() => {
@@ -2421,9 +2466,17 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     }
 
     const isEraser = activeTool === 'eraser';
+    const isSelectMode = activeTool === 'select';
+    if (activeTool !== 'arrow') {
+      clearAnchorPoints(canvas);
+    }
+    if (!isSelectMode) {
+      canvas.discardActiveObject();
+      setSelectedObject(null);
+    }
     canvas.getObjects().forEach((obj: any) => {
       if (!obj.isGuideline && !obj.isAnchorPoint) {
-        obj.set({ selectable: !isEraser, evented: true });
+        obj.set({ selectable: isSelectMode, evented: isSelectMode });
       }
     });
 
@@ -3338,6 +3391,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const exportPNG = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    clearAnchorPoints(canvas);
+    clearGuidelines(canvas);
     const dataURL = canvas.toDataURL({
       format: 'png',
       multiplier: 2,
@@ -3352,6 +3407,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const exportSVG = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    clearAnchorPoints(canvas);
+    clearGuidelines(canvas);
     const svgStr = canvas.toSVG();
     const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -3367,6 +3424,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     const canvas = canvasRef.current;
     if (!canvas) return false;
     try {
+      clearAnchorPoints(canvas);
+      clearGuidelines(canvas);
       const dataURL = canvas.toDataURL({ format: 'png', multiplier: 2 });
       const res = await fetch(dataURL);
       const blob = await res.blob();
@@ -3384,6 +3443,8 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
   const exportJSON = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    clearAnchorPoints(canvas);
+    clearGuidelines(canvas);
     const jsonStr = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

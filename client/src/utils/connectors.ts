@@ -1,4 +1,4 @@
-import { Canvas, FabricObject, Line, Circle, Shadow, Control, Point } from 'fabric';
+import { Canvas, FabricObject, Line, Circle, Rect, Shadow, Control, Point } from 'fabric';
 import { nanoid } from 'nanoid';
 import { renderRoughConnector } from './roughRenderer';
 import { useCanvasStore } from '../store/canvasStore';
@@ -41,6 +41,7 @@ export function findNearestAnchor(
       !obj.isConnector &&
       !obj.isGuideline &&
       !obj.isAnchorPoint &&
+      !obj.isFrame &&
       obj.type !== 'line'
     );
   });
@@ -70,7 +71,7 @@ export function findHoveredShape(
   y: number,
   canvas: Canvas,
   excludeId?: string,
-  padding = 35
+  padding = 28
 ): FabricObject | null {
   const shapes = canvas.getObjects().filter((obj: any) => {
     return (
@@ -79,24 +80,37 @@ export function findHoveredShape(
       !obj.isConnector &&
       !obj.isGuideline &&
       !obj.isAnchorPoint &&
+      !obj.isFrame &&
       obj.type !== 'line'
     );
   });
 
+  // Check topmost / innermost shapes first so smaller cards inside large zone containers win cleanly
   let bestShape: FabricObject | null = null;
-  let minDistance = Infinity;
+  let bestScore = Infinity;
 
-  for (const shape of shapes) {
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    const shape = shapes[i];
     const bound = shape.getBoundingRect();
-    const insideX = x >= bound.left - padding && x <= bound.left + bound.width + padding;
-    const insideY = y >= bound.top - padding && y <= bound.top + bound.height + padding;
+    const insideExact =
+      x >= bound.left &&
+      x <= bound.left + bound.width &&
+      y >= bound.top &&
+      y <= bound.top + bound.height;
+    const insidePad =
+      x >= bound.left - padding &&
+      x <= bound.left + bound.width + padding &&
+      y >= bound.top - padding &&
+      y <= bound.top + bound.height + padding;
 
-    if (insideX && insideY) {
+    if (insidePad) {
       const centerX = bound.left + bound.width / 2;
       const centerY = bound.top + bound.height / 2;
       const dist = Math.hypot(x - centerX, y - centerY);
-      if (dist < minDistance) {
-        minDistance = dist;
+      const areaPenalty = (bound.width * bound.height) / 10000;
+      const score = (insideExact ? 0 : 1000) + dist + areaPenalty;
+      if (score < bestScore) {
+        bestScore = score;
         bestShape = shape;
       }
     }
@@ -106,31 +120,63 @@ export function findHoveredShape(
 }
 
 /**
- * Displays the 4 magnetic anchor points (Top, Right, Bottom, Left) on a shape
+ * Displays the hovered box border highlight and 4 magnetic anchor dots (Top, Right, Bottom, Left)
  */
 export function showShapeAnchorPoints(
   shape: FabricObject,
   canvas: Canvas,
   activeAnchorType?: AnchorType
 ) {
-  clearAnchorPoints(canvas);
-  const anchors = getShapeAnchors(shape);
+  const zoom = Math.max(0.25, canvas.getZoom() || 1);
+  const shapeId = (shape as any).id || '';
+  const bound = shape.getBoundingRect();
+  const hoverKey = `${shapeId}:${activeAnchorType || ''}:${Math.round(bound.left)}:${Math.round(bound.top)}:${Math.round(bound.width)}:${Math.round(bound.height)}:${zoom.toFixed(2)}`;
+  if ((canvas as any)._anchorHoverKey === hoverKey) {
+    return;
+  }
 
+  clearAnchorPoints(canvas);
+  (canvas as any)._anchorHoverKey = hoverKey;
+
+  const hoverFrame = new Rect({
+    left: bound.left,
+    top: bound.top,
+    width: bound.width,
+    height: bound.height,
+    originX: 'left',
+    originY: 'top',
+    fill: 'transparent',
+    stroke: '#38bdf8',
+    strokeWidth: 1.5 / zoom,
+    rx: (shape as any).rx || 0,
+    ry: (shape as any).ry || 0,
+    selectable: false,
+    evented: false,
+    objectCaching: false,
+    isRough: false,
+  } as any);
+  (hoverFrame as any).isAnchorPoint = true;
+  (hoverFrame as any).shapeId = shapeId;
+  canvas.add(hoverFrame);
+
+  const anchors = getShapeAnchors(shape);
   anchors.forEach((a) => {
     const isActive = activeAnchorType === a.type;
-    const r = isActive ? 7 : 5;
+    const r = (isActive ? 7 : 5) / zoom;
     const dot = new Circle({
       left: a.x - r,
       top: a.y - r,
       radius: r,
-      fill: isActive ? '#6366f1' : '#ffffff',
-      stroke: isActive ? '#ffffff' : '#6366f1',
-      strokeWidth: isActive ? 2.5 : 2,
+      fill: isActive ? '#6366f1' : '#94a3b8',
+      stroke: '#ffffff',
+      strokeWidth: (isActive ? 2.2 : 1.5) / zoom,
       selectable: false,
       evented: false,
+      objectCaching: false,
+      isRough: false,
       shadow: new Shadow({
-        color: isActive ? 'rgba(99, 102, 241, 0.7)' : 'rgba(99, 102, 241, 0.35)',
-        blur: isActive ? 12 : 6,
+        color: isActive ? 'rgba(99, 102, 241, 0.7)' : 'rgba(15, 23, 42, 0.25)',
+        blur: isActive ? 10 : 4,
         offsetX: 0,
         offsetY: 0,
       }),
@@ -138,7 +184,7 @@ export function showShapeAnchorPoints(
 
     (dot as any).isAnchorPoint = true;
     (dot as any).anchorType = a.type;
-    (dot as any).shapeId = (shape as any).id;
+    (dot as any).shapeId = shapeId;
     canvas.add(dot);
   });
 
@@ -149,6 +195,7 @@ export function showShapeAnchorPoints(
  * Clears any visible anchor point indicators from canvas
  */
 export function clearAnchorPoints(canvas: Canvas) {
+  (canvas as any)._anchorHoverKey = null;
   const existing = canvas.getObjects().filter((obj: any) => obj.isAnchorPoint);
   if (existing.length > 0) {
     existing.forEach((obj) => canvas.remove(obj));
