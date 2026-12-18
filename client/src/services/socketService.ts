@@ -1,5 +1,11 @@
 import { io, type Socket } from 'socket.io-client';
-import { useCanvasStore, type ChatMessage, type ActivePresentationInfo } from '../store/canvasStore';
+import {
+  useCanvasStore,
+  saveOwnedBoardId,
+  clearOwnedBoardId,
+  type ChatMessage,
+  type ActivePresentationInfo,
+} from '../store/canvasStore';
 
 class SocketService {
   private socket: Socket | null = null;
@@ -18,6 +24,16 @@ class SocketService {
   public onLaserPointer?: (data: { socketId: string; x: number; y: number; color: string }) => void;
   public onUserViewport?: (data: { socketId: string; sceneCenterX: number; sceneCenterY: number; zoom: number }) => void;
 
+  private resetTransientRoomState() {
+    const store = useCanvasStore.getState();
+    store.setIsConnected(false);
+    store.setMySocketId(null);
+    store.setCollaborators({});
+    store.setRemoteLocks({});
+    store.setFollowingSocketId(null);
+    store.setActivePresentation(null);
+  }
+
   public connect(
     roomId: string,
     nickname: string,
@@ -26,46 +42,69 @@ class SocketService {
     guestStartedAt?: number
   ) {
     if (this.socket) {
-      this.socket.disconnect();
+      const stale = this.socket;
+      this.socket = null;
+      stale.removeAllListeners();
+      stale.disconnect();
     }
 
-    this.socket = io(this.backendUrl, {
+    const socket = io(this.backendUrl, {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 10,
       reconnectionDelay: 1000,
     });
+    this.socket = socket;
 
-    const store = useCanvasStore.getState();
+    const isStale = () => this.socket !== socket;
 
-    this.socket.on('connect', () => {
-      console.log('⚡ Connected to CollabSpace Socket Server:', this.socket?.id);
+    socket.on('connect', () => {
+      if (isStale()) return;
+      console.log('⚡ Connected to CollabSpace Socket Server:', socket.id);
+      const store = useCanvasStore.getState();
       store.setIsConnected(true);
-      store.setMySocketId(this.socket?.id || null);
+      store.setMySocketId(socket.id || null);
 
-      const latestState = useCanvasStore.getState();
-      this.socket?.emit('join_room', {
+      socket.emit('join_room', {
         roomId,
         nickname,
         color,
-        authToken: authToken ?? latestState.authToken ?? undefined,
-        guestStartedAt: guestStartedAt ?? latestState.guestSessionStartedAt,
-        clientId: latestState.clientId,
+        authToken: authToken ?? store.authToken ?? undefined,
+        guestStartedAt: guestStartedAt ?? store.guestSessionStartedAt,
+        clientId: store.clientId,
       });
     });
 
-    this.socket.on('disconnect', () => {
+    socket.on('disconnect', () => {
+      if (isStale()) return;
       console.log('🔌 Disconnected from CollabSpace server');
-      store.setIsConnected(false);
-      store.setMySocketId(null);
+      this.resetTransientRoomState();
     });
 
     // Room Initialization: receive current active members, title, permissions, and objects
-    this.socket.on(
+    socket.on(
       'room_init',
       (data: { room: any; yourSocketId: string; canEdit?: boolean; isHost?: boolean }) => {
+        if (isStale()) return;
+        const store = useCanvasStore.getState();
+        const canEdit = data.canEdit ?? true;
+        const isHost = data.isHost ?? true;
+
+        // If user opened root / (not an invited /b/:id URL) and landed on another person's View-Only board,
+        // automatically leave that trapped board and open a clean editable workspace for this user.
+        if (!store.openedViaDirectRoomUrl && !isHost && !canEdit) {
+          clearOwnedBoardId(store.authUser?.id);
+          store.createOwnBoard();
+          return;
+        }
+
+        if (isHost) {
+          saveOwnedBoardId(roomId, store.authUser?.id);
+        }
+
+        store.setMySocketId(data.yourSocketId || socket.id || null);
         store.setCollaborators(data.room.users || {});
         store.setRemoteLocks(data.room.locks || {});
-        store.setRoomPermissions(data.canEdit ?? true, data.isHost ?? true);
+        store.setRoomPermissions(canEdit, isHost);
         store.setChatMessages(Array.isArray(data.room.messages) ? data.room.messages : []);
         const activePres: ActivePresentationInfo | null = data.room.activePresentation || null;
         store.setActivePresentation(activePres);
@@ -82,97 +121,112 @@ class SocketService {
     );
 
     // Collaborator edit permissions updated live by room host
-    this.socket.on(
+    socket.on(
       'collaborator_permission_updated',
-      ({ socketId, canEdit }: { socketId: string; canEdit: boolean }) => {
-        store.updateCollaboratorPermission(socketId, canEdit);
+      ({ socketId, canEdit, isHost }: { socketId: string; canEdit: boolean; isHost?: boolean }) => {
+        if (isStale()) return;
+        useCanvasStore.getState().updateCollaboratorPermission(socketId, canEdit, isHost);
       }
     );
 
     // Synced Board Title updates
-    this.socket.on('board_renamed', ({ title }: { title: string }) => {
-      store.setBoardTitle(title);
+    socket.on('board_renamed', ({ title }: { title: string }) => {
+      if (isStale()) return;
+      useCanvasStore.getState().setBoardTitle(title);
       if (this.onBoardRenamed) {
         this.onBoardRenamed(title);
       }
     });
 
     // User joined
-    this.socket.on('user_joined', (user: any) => {
-      store.addCollaborator(user);
+    socket.on('user_joined', (user: any) => {
+      if (isStale()) return;
+      useCanvasStore.getState().addCollaborator(user);
     });
 
     // User left
-    this.socket.on('user_left', ({ socketId }: { socketId: string }) => {
-      store.removeCollaborator(socketId);
+    socket.on('user_left', ({ socketId }: { socketId: string }) => {
+      if (isStale()) return;
+      useCanvasStore.getState().removeCollaborator(socketId);
     });
 
     // Remote Cursor update
-    this.socket.on('cursor_update', ({ socketId, x, y }: { socketId: string; x: number; y: number }) => {
-      store.updateCollaboratorCursor(socketId, x, y);
+    socket.on('cursor_update', ({ socketId, x, y }: { socketId: string; x: number; y: number }) => {
+      if (isStale()) return;
+      useCanvasStore.getState().updateCollaboratorCursor(socketId, x, y);
     });
 
     // Ephemeral object locked
-    this.socket.on('object_locked', (lock: any) => {
-      store.setRemoteLock(lock);
+    socket.on('object_locked', (lock: any) => {
+      if (isStale()) return;
+      useCanvasStore.getState().setRemoteLock(lock);
     });
 
     // Object unlocked
-    this.socket.on('object_unlocked', ({ objectId }: { objectId: string }) => {
-      store.removeRemoteLock(objectId);
+    socket.on('object_unlocked', ({ objectId }: { objectId: string }) => {
+      if (isStale()) return;
+      useCanvasStore.getState().removeRemoteLock(objectId);
     });
 
     // Remote object transforming during drag
-    this.socket.on('object_transforming', (data: any) => {
+    socket.on('object_transforming', (data: any) => {
+      if (isStale()) return;
       if (this.onRemoteObjectTransforming) {
         this.onRemoteObjectTransforming(data);
       }
     });
 
     // Remote object modified (committed)
-    this.socket.on('object_modified', ({ object }: { object: any }) => {
+    socket.on('object_modified', ({ object }: { object: any }) => {
+      if (isStale()) return;
       if (this.onRemoteObjectModified) {
         this.onRemoteObjectModified(object);
       }
     });
 
     // Remote object added
-    this.socket.on('object_added', ({ object }: { object: any }) => {
+    socket.on('object_added', ({ object }: { object: any }) => {
+      if (isStale()) return;
       if (this.onRemoteObjectAdded) {
         this.onRemoteObjectAdded(object);
       }
     });
 
     // Remote object removed
-    this.socket.on('object_removed', ({ id }: { id: string }) => {
+    socket.on('object_removed', ({ id }: { id: string }) => {
+      if (isStale()) return;
       if (this.onRemoteObjectRemoved) {
         this.onRemoteObjectRemoved(id);
       }
     });
 
     // Canvas cleared
-    this.socket.on('canvas_cleared', () => {
+    socket.on('canvas_cleared', () => {
+      if (isStale()) return;
       if (this.onRemoteCanvasCleared) {
         this.onRemoteCanvasCleared();
       }
     });
 
     // Remote Laser pointer
-    this.socket.on('laser_pointer', (data: { socketId: string; x: number; y: number; color: string }) => {
+    socket.on('laser_pointer', (data: { socketId: string; x: number; y: number; color: string }) => {
+      if (isStale()) return;
       if (this.onLaserPointer) {
         this.onLaserPointer(data);
       }
     });
 
     // Remote User Viewport (Follow Me mode)
-    this.socket.on('user_viewport', (data: { socketId: string; sceneCenterX: number; sceneCenterY: number; zoom: number }) => {
+    socket.on('user_viewport', (data: { socketId: string; sceneCenterX: number; sceneCenterY: number; zoom: number }) => {
+      if (isStale()) return;
       if (this.onUserViewport) {
         this.onUserViewport(data);
       }
     });
 
     // Server enforced 1-hour free meeting timer expiration
-    this.socket.on('session_expired', () => {
+    socket.on('session_expired', () => {
+      if (isStale()) return;
       const state = useCanvasStore.getState();
       if (!state.authUser) {
         state.forceExpireMeetingTimer();
@@ -180,20 +234,24 @@ class SocketService {
     });
 
     // Live Project Chat updates
-    this.socket.on('chat_message', (message: ChatMessage) => {
+    socket.on('chat_message', (message: ChatMessage) => {
+      if (isStale()) return;
       useCanvasStore.getState().addChatMessage(message);
     });
 
-    this.socket.on('message_edited', ({ id, text, edited }: { id: string; text: string; edited: boolean }) => {
+    socket.on('message_edited', ({ id, text, edited }: { id: string; text: string; edited: boolean }) => {
+      if (isStale()) return;
       useCanvasStore.getState().editChatMessage(id, text, edited);
     });
 
-    this.socket.on('message_deleted', ({ id }: { id: string }) => {
+    socket.on('message_deleted', ({ id }: { id: string }) => {
+      if (isStale()) return;
       useCanvasStore.getState().deleteChatMessage(id);
     });
 
     // Live Presentation Sync
-    this.socket.on('presentation_updated', (presentation: ActivePresentationInfo | null) => {
+    socket.on('presentation_updated', (presentation: ActivePresentationInfo | null) => {
+      if (isStale()) return;
       const state = useCanvasStore.getState();
       const prevPresenterId = state.activePresentation?.presenterSocketId || null;
       state.setActivePresentation(presentation);
@@ -279,9 +337,12 @@ class SocketService {
 
   public disconnect() {
     if (this.socket) {
-      this.socket.disconnect();
+      const stale = this.socket;
       this.socket = null;
+      stale.removeAllListeners();
+      stale.disconnect();
     }
+    this.resetTransientRoomState();
   }
 }
 

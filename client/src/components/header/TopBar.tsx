@@ -104,6 +104,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     authUser,
     logout,
     navigateTo,
+    createOwnBoard,
     remainingSeconds,
     isTimerLocked,
     isRoomHost,
@@ -137,15 +138,31 @@ export const TopBar: React.FC<TopBarProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
-  const otherCollaborators = Object.values(collaborators).filter(
-    (c) => c.socketId !== mySocketId
-  );
+  const otherCollaborators =
+    isConnected && mySocketId
+      ? Object.values(collaborators).filter((c) => c.socketId !== mySocketId)
+      : [];
 
   return (
     <header className="top-bar">
       {/* Left: Brand Identity, Editable Title & Connection Status */}
       <div className="top-bar-interactive top-bar-left">
-        <div className="brand-badge" title="CollabSpace — Brainstorm • Sketch • Collaborate">
+        <button
+          type="button"
+          className="brand-badge"
+          onClick={() => {
+            setOpenMenu(null);
+            if (!isRoomHost) {
+              createOwnBoard();
+            } else if (authUser) {
+              setIsWorkspacesModalOpen(true);
+            } else {
+              createOwnBoard();
+            }
+          }}
+          style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer' }}
+          title={authUser ? 'Open My Workspaces / Start a New Board' : 'Start Your Own New Board'}
+        >
           <div className="brand-full-logo-wrap">
             <img
               src="/collabspace-logo-full.png"
@@ -153,7 +170,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               className="brand-full-logo-img"
             />
           </div>
-        </div>
+        </button>
 
         <div className="dock-divider" style={{ height: '16px' }} />
 

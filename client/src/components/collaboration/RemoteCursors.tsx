@@ -9,6 +9,9 @@ interface RemoteCursorsProps {
 export const RemoteCursors: React.FC<RemoteCursorsProps> = ({ canvasVpt, zoom }) => {
   const collaborators = useCanvasStore((state) => state.collaborators);
   const mySocketId = useCanvasStore((state) => state.mySocketId);
+  const isConnected = useCanvasStore((state) => state.isConnected);
+
+  if (!isConnected || !mySocketId) return null;
 
   const scaleX = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[0] : zoom;
   const scaleY = canvasVpt && canvasVpt.length >= 6 ? canvasVpt[3] : zoom;

@@ -1,12 +1,15 @@
 import React from 'react';
-import { Lock, Clock, LogIn, UserPlus, Eye } from 'lucide-react';
+import { Lock, Clock, LogIn, UserPlus, Eye, Plus, FolderOpen } from 'lucide-react';
 import { useCanvasStore } from '../../store/canvasStore';
 
 export const MeetingLimitBanner: React.FC = () => {
   const isEditLocked = useCanvasStore((s) => s.isEditLocked);
   const canEditBoard = useCanvasStore((s) => s.canEditBoard);
   const isTimerLocked = useCanvasStore((s) => s.isTimerLocked);
+  const authUser = useCanvasStore((s) => s.authUser);
   const navigateTo = useCanvasStore((s) => s.navigateTo);
+  const createOwnBoard = useCanvasStore((s) => s.createOwnBoard);
+  const setIsWorkspacesModalOpen = useCanvasStore((s) => s.setIsWorkspacesModalOpen);
 
   if (!isEditLocked) return null;
 
@@ -18,6 +21,27 @@ export const MeetingLimitBanner: React.FC = () => {
           <span>
             <strong>View-Only Mode</strong> — Only the workspace host can allow you to edit
           </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {authUser && (
+            <button
+              type="button"
+              className="meeting-lock-login-btn"
+              onClick={() => setIsWorkspacesModalOpen(true)}
+            >
+              <FolderOpen size={13} />
+              <span>My Workspaces</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="meeting-lock-login-btn"
+            onClick={() => createOwnBoard()}
+          >
+            <Plus size={13} />
+            <span>New My Board</span>
+          </button>
         </div>
       </div>
     );

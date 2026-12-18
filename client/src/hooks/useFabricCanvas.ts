@@ -406,10 +406,21 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     boardTitle,
     nickname,
     userColor,
+    authToken,
+    authUser,
     isEditLocked,
     isPresenting,
     setIsMeetingLimitModalOpen,
   } = useCanvasStore();
+
+  const authScope = authUser?.id || 'guest';
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
+  const userColorRef = useRef(userColor);
+  userColorRef.current = userColor;
+  const authTokenRef = useRef(authToken);
+  authTokenRef.current = authToken;
+  const isRoomHydratedRef = useRef(false);
 
   const isEditLockedRef = useRef(isEditLocked);
   isEditLockedRef.current = isEditLocked;
@@ -551,13 +562,15 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       const objectsCount = canvasRef.current.getObjects().length;
       setHasObjects(objectsCount > 0);
 
-      // Auto-save board state to browser LocalStorage so designs survive tab close / refresh
-      try {
-        const activeBoardId = boardIdRef.current;
-        localStorage.setItem(`collabspace_board_${activeBoardId}`, json);
-        localStorage.setItem('collabspace_last_board_id', activeBoardId);
-      } catch {
-        // Ignore storage quota errors
+      // Auto-save board state to browser LocalStorage only after room hydration completes
+      // (never overwrite saved cache during empty initial mount before room_init arrives)
+      if (isRoomHydratedRef.current) {
+        try {
+          const activeBoardId = boardIdRef.current;
+          localStorage.setItem(`collabspace_board_${activeBoardId}`, json);
+        } catch {
+          // Ignore storage quota errors
+        }
       }
     } catch (err) {
       console.error('History save error:', err);
@@ -609,10 +622,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       historyIndexRef.current < historyRef.current.length - 1
     );
     setHasObjects(canvas.getObjects().length > 0);
-    try {
-      localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
-    } catch {
-      // Ignore storage quota errors
+    if (isRoomHydratedRef.current) {
+      try {
+        localStorage.setItem(`collabspace_board_${boardIdRef.current}`, targetState);
+      } catch {
+        // Ignore storage quota errors
+      }
     }
   }, [setUndoRedoState, setHasObjects]);
 
@@ -642,8 +657,9 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
     isUndoRedoActionRef.current = false;
   }, [blockIfLocked, applyHistoryState]);
 
-  // Connect Socket.IO on mount and reset canvas cleanly when switching workspaces
+  // Connect Socket.IO on mount / board change / auth account switch
   useEffect(() => {
+    isRoomHydratedRef.current = false;
     if (prevBoardIdRef.current !== boardId) {
       prevBoardIdRef.current = boardId;
       const canvas = canvasRef.current;
@@ -669,12 +685,12 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       setSelectedObject(null);
     }
 
-    socketService.connect(boardId, nickname, userColor);
+    socketService.connect(boardId, nicknameRef.current, userColorRef.current, authTokenRef.current);
 
     return () => {
       socketService.disconnect();
     };
-  }, [boardId, nickname, userColor, setUndoRedoState, setHasObjects, setSelectedObject, setZoom]);
+  }, [boardId, authScope, setUndoRedoState, setHasObjects, setSelectedObject, setZoom]);
 
   // Initialize Canvas
   useEffect(() => {
@@ -1803,31 +1819,35 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
 
       if (!objects || Object.keys(objects).length === 0) {
         // Auto-restore saved design from browser LocalStorage if room has no DB objects yet
-        try {
-          const cachedJson = localStorage.getItem(`collabspace_board_${boardIdRef.current}`);
-          if (cachedJson) {
-            const parsed = JSON.parse(cachedJson);
-            if (parsed.objects && parsed.objects.length > 0) {
-              const enlivened = await util.enlivenObjects(parsed.objects);
-              enlivened.forEach((item) => {
-                prepareHydratedObject(item);
-                if (isEditLockedRef.current || isPresentingRef.current) {
-                  (item as FabricObject).set({ selectable: false, evented: false });
-                }
-                canvas.add(item as FabricObject);
-                if ((item as any).isFrame) {
-                  canvas.sendObjectToBack(item as FabricObject);
-                }
-                socketService.emitObjectAdded(
-                  (item as any).toObject(CUSTOM_SERIALIZE_PROPS)
-                );
-              });
-              canvas.requestRenderAll();
+        const canRestoreAndSync = useCanvasStore.getState().canEditBoard;
+        if (canRestoreAndSync) {
+          try {
+            const cachedJson = localStorage.getItem(`collabspace_board_${boardIdRef.current}`);
+            if (cachedJson) {
+              const parsed = JSON.parse(cachedJson);
+              if (parsed.objects && parsed.objects.length > 0) {
+                const enlivened = await util.enlivenObjects(parsed.objects);
+                enlivened.forEach((item) => {
+                  prepareHydratedObject(item);
+                  if (isEditLockedRef.current || isPresentingRef.current) {
+                    (item as FabricObject).set({ selectable: false, evented: false });
+                  }
+                  canvas.add(item as FabricObject);
+                  if ((item as any).isFrame) {
+                    canvas.sendObjectToBack(item as FabricObject);
+                  }
+                  socketService.emitObjectAdded(
+                    (item as any).toObject(CUSTOM_SERIALIZE_PROPS)
+                  );
+                });
+                canvas.requestRenderAll();
+              }
             }
+          } catch {
+            // Ignore parse errors on corrupted cache
           }
-        } catch {
-          // Ignore parse errors on corrupted cache
         }
+        isRoomHydratedRef.current = true;
         const initialJson = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
         historyRef.current = [initialJson];
         historyIndexRef.current = 0;
@@ -1851,6 +1871,7 @@ export function useFabricCanvas(containerRef: React.RefObject<HTMLDivElement | n
       });
       canvas.requestRenderAll();
       isRemoteMutationRef.current = false;
+      isRoomHydratedRef.current = true;
 
       const hydratedJson = JSON.stringify((canvas as any).toObject(CUSTOM_SERIALIZE_PROPS));
       historyRef.current = [hydratedJson];

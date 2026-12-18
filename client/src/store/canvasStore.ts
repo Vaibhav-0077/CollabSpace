@@ -8,6 +8,26 @@ export type AuthRoute = 'board' | 'login' | 'register' | 'admin';
 
 const RANDOM_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
+const getOwnedBoardStorageKey = (userId?: string | null) =>
+  userId ? `collabspace_owned_board_${userId}` : 'collabspace_owned_board_guest';
+
+export const saveOwnedBoardId = (boardId: string, userId?: string | null) => {
+  try {
+    localStorage.setItem(getOwnedBoardStorageKey(userId), boardId);
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+export const clearOwnedBoardId = (userId?: string | null) => {
+  try {
+    localStorage.removeItem(getOwnedBoardStorageKey(userId));
+    localStorage.removeItem('collabspace_last_board_id');
+  } catch {
+    // Ignore storage errors
+  }
+};
+
 function resolveRouteFromPath(pathname: string): AuthRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/login') return 'login';
@@ -98,6 +118,7 @@ interface CanvasStoreState {
 
   // Auth, Routing, Host Permissions & 1-Hour Meeting Timer Limit
   clientId: string;
+  openedViaDirectRoomUrl: boolean;
   authRoute: AuthRoute;
   authToken: string | null;
   authUser: AuthUser | null;
@@ -138,7 +159,8 @@ interface CanvasStoreState {
   toggleRoughMode: () => void;
   setBoardTitle: (title: string) => void;
   setBoardId: (id: string) => void;
-  switchBoard: (id: string, title?: string) => void;
+  switchBoard: (id: string, title?: string, opts?: { directUrl?: boolean }) => void;
+  createOwnBoard: () => void;
   setNickname: (name: string) => void;
   setUndoRedoState: (canUndo: boolean, canRedo: boolean) => void;
   toggleGrid: () => void;
@@ -175,7 +197,7 @@ interface CanvasStoreState {
   removeRemoteLock: (objectId: string) => void;
   setFollowingSocketId: (id: string | null) => void;
   setRoomPermissions: (canEdit: boolean, isHost: boolean) => void;
-  updateCollaboratorPermission: (socketId: string, canEdit: boolean) => void;
+  updateCollaboratorPermission: (socketId: string, canEdit: boolean, isHost?: boolean) => void;
   setIsChatOpen: (open: boolean) => void;
   setChatMessages: (messages: ChatMessage[]) => void;
   addChatMessage: (message: ChatMessage) => void;
@@ -189,15 +211,6 @@ interface CanvasStoreState {
 }
 
 export const useCanvasStore = create<CanvasStoreState>((set, get) => {
-  // Check URL or localStorage for room ID
-  const pathParts = window.location.pathname.split('/');
-  const existingBoardId =
-    pathParts[1] === 'b' && pathParts[2]
-      ? pathParts[2]
-      : localStorage.getItem('collabspace_last_board_id') || nanoid(12);
-
-  const initialRoute = resolveRouteFromPath(window.location.pathname);
-
   let savedToken: string | null = null;
   let savedAuthUser: AuthUser | null = null;
   try {
@@ -210,6 +223,22 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     savedToken = null;
     savedAuthUser = null;
   }
+
+  // Only open a specific room directly if the URL explicitly targets /b/:boardId.
+  // Otherwise open the signed-in user's (or guest's) own board—never someone else's old View-Only room.
+  const pathParts = window.location.pathname.split('/');
+  const hasExplicitRoomInUrl = pathParts[1] === 'b' && Boolean(pathParts[2]);
+  let ownedBoardFromStorage: string | null = null;
+  try {
+    ownedBoardFromStorage = localStorage.getItem(getOwnedBoardStorageKey(savedAuthUser?.id));
+  } catch {
+    ownedBoardFromStorage = null;
+  }
+  const existingBoardId = hasExplicitRoomInUrl
+    ? pathParts[2]
+    : ownedBoardFromStorage || nanoid(12);
+
+  const initialRoute = resolveRouteFromPath(window.location.pathname);
 
   let guestSessionStartedAt = Date.now();
   try {
@@ -280,6 +309,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     pendingJsonImport: null,
 
     clientId,
+    openedViaDirectRoomUrl: hasExplicitRoomInUrl,
     authRoute: initialRoute,
     authToken: savedToken,
     authUser: savedAuthUser,
@@ -334,12 +364,7 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
     }),
     setBoardTitle: (boardTitle) => set({ boardTitle }),
     setBoardId: (boardId) => set({ boardId }),
-    switchBoard: (boardId, title) => {
-      try {
-        localStorage.setItem('collabspace_last_board_id', boardId);
-      } catch {
-        // Ignore storage errors
-      }
+    switchBoard: (boardId, title, opts) => {
       const targetPath = `/b/${boardId}`;
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath);
@@ -347,7 +372,10 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       set({
         boardId,
         boardTitle: title || 'Architecture Ideation',
+        openedViaDirectRoomUrl: opts?.directUrl ?? false,
         authRoute: 'board',
+        isConnected: false,
+        mySocketId: null,
         collaborators: {},
         remoteLocks: {},
         followingSocketId: null,
@@ -364,6 +392,11 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         isEditLocked: get().isTimerLocked,
         isWorkspacesModalOpen: false,
       });
+    },
+    createOwnBoard: () => {
+      const newBoardId = nanoid(12);
+      saveOwnedBoardId(newBoardId, get().authUser?.id);
+      get().switchBoard(newBoardId, 'Architecture Ideation', { directUrl: false });
     },
     setNickname: (nickname) => {
       localStorage.setItem('collabspace_nickname', nickname);
@@ -401,12 +434,13 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       const route = resolveRouteFromPath(window.location.pathname);
       const pathParts = window.location.pathname.split('/');
       if (pathParts[1] === 'b' && pathParts[2]) {
-        set({ authRoute: route, boardId: pathParts[2] });
+        set({ authRoute: route, boardId: pathParts[2], openedViaDirectRoomUrl: true });
       } else {
         set({ authRoute: route });
       }
     },
     setAuthSession: (authToken, authUser) => {
+      const state = get();
       try {
         localStorage.setItem('collabspace_auth_token', authToken);
         localStorage.setItem('collabspace_auth_user', JSON.stringify(authUser));
@@ -414,16 +448,53 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       } catch {
         // Ignore storage errors
       }
-      const targetBoardPath = `/b/${get().boardId}`;
+
+      // If signing into an account while not explicitly invited to someone else's board (or sitting idle/locked),
+      // land on this account's own board rather than keeping a previous View-Only/guest board.
+      let targetBoardId = state.boardId;
+      let switchedBoard = false;
+      const shouldSwitchToAccountBoard =
+        !state.openedViaDirectRoomUrl && (!state.isRoomHost || !state.hasObjects);
+
+      if (shouldSwitchToAccountBoard) {
+        try {
+          targetBoardId =
+            localStorage.getItem(getOwnedBoardStorageKey(authUser.id)) || nanoid(12);
+        } catch {
+          targetBoardId = nanoid(12);
+        }
+        switchedBoard = targetBoardId !== state.boardId;
+      }
+
+      const targetBoardPath = `/b/${targetBoardId}`;
       if (window.location.pathname !== targetBoardPath) {
         window.history.pushState({}, '', targetBoardPath);
       }
+
       set({
         authToken,
         authUser,
         nickname: authUser.name,
+        boardId: targetBoardId,
+        ...(switchedBoard
+          ? {
+              boardTitle: 'Architecture Ideation',
+              openedViaDirectRoomUrl: false,
+              isConnected: false,
+              mySocketId: null,
+              collaborators: {},
+              remoteLocks: {},
+              followingSocketId: null,
+              chatMessages: [],
+              unreadChatCount: 0,
+              activePresentation: null,
+              selectedObject: null,
+              canEditBoard: true,
+              isRoomHost: true,
+            }
+          : {}),
         isTimerLocked: false,
-        isEditLocked: !get().canEditBoard,
+        isEditLocked: switchedBoard ? false : !state.canEditBoard,
         isMeetingLimitModalOpen: false,
         authRoute: 'board',
       });
@@ -441,23 +512,59 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
       });
     },
     logout: () => {
+      const state = get();
       try {
         localStorage.removeItem('collabspace_auth_token');
         localStorage.removeItem('collabspace_auth_user');
       } catch {
         // Ignore storage errors
       }
-      const rem = computeRemainingSeconds(get().guestSessionStartedAt);
+      let guestBoardId = state.boardId;
+      const shouldSwitchToGuestBoard = !state.openedViaDirectRoomUrl || state.isRoomHost;
+      if (shouldSwitchToGuestBoard) {
+        try {
+          guestBoardId = localStorage.getItem(getOwnedBoardStorageKey(null)) || nanoid(12);
+        } catch {
+          guestBoardId = nanoid(12);
+        }
+      }
+      const switched = guestBoardId !== state.boardId;
+      if (switched) {
+        const targetPath = `/b/${guestBoardId}`;
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({}, '', targetPath);
+        }
+      }
+      const rem = computeRemainingSeconds(state.guestSessionStartedAt);
       const timerLocked = rem <= 0;
-      const locked = timerLocked || !get().canEditBoard;
+      const nextCanEdit = switched ? true : state.canEditBoard;
+      const locked = timerLocked || !nextCanEdit;
       set({
         authToken: null,
         authUser: null,
+        boardId: guestBoardId,
+        ...(switched
+          ? {
+              boardTitle: 'Architecture Ideation',
+              openedViaDirectRoomUrl: false,
+              isConnected: false,
+              mySocketId: null,
+              collaborators: {},
+              remoteLocks: {},
+              followingSocketId: null,
+              chatMessages: [],
+              unreadChatCount: 0,
+              activePresentation: null,
+              selectedObject: null,
+              canEditBoard: true,
+              isRoomHost: true,
+            }
+          : {}),
         isWorkspacesModalOpen: false,
         remainingSeconds: rem,
         isTimerLocked: timerLocked,
         isEditLocked: locked,
-        isMeetingLimitModalOpen: timerLocked && get().authRoute === 'board',
+        isMeetingLimitModalOpen: timerLocked && state.authRoute === 'board',
       });
     },
     setIsMeetingLimitModalOpen: (isMeetingLimitModalOpen) => set({ isMeetingLimitModalOpen }),
@@ -552,17 +659,23 @@ export const useCanvasStore = create<CanvasStoreState>((set, get) => {
         isRoomHost,
         isEditLocked: state.isTimerLocked || !canEditBoard,
       })),
-    updateCollaboratorPermission: (socketId, canEdit) =>
+    updateCollaboratorPermission: (socketId, canEdit, isHost) =>
       set((state) => {
         const updated = { ...state.collaborators };
         if (updated[socketId]) {
-          updated[socketId] = { ...updated[socketId], canEdit };
+          updated[socketId] = {
+            ...updated[socketId],
+            canEdit,
+            ...(isHost !== undefined ? { isHost } : {}),
+          };
         }
         const isSelf = socketId === state.mySocketId;
         const nextCanEditBoard = isSelf ? canEdit : state.canEditBoard;
+        const nextIsRoomHost = isSelf && isHost !== undefined ? isHost : state.isRoomHost;
         return {
           collaborators: updated,
           canEditBoard: nextCanEditBoard,
+          isRoomHost: nextIsRoomHost,
           isEditLocked: state.isTimerLocked || !nextCanEditBoard,
         };
       }),
